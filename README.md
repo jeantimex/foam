@@ -281,6 +281,8 @@ Open the local URL printed by Vite and press **Play**. The demo starts paused.
 
 Run `npm run build` to produce the static site in `dist/` and `npm run preview` to serve it locally. Use HTTPS when hosting it outside localhost.
 
+Each push to `main` runs the [GitHub Pages workflow](.github/workflows/pages.yml), which builds the app with Node.js 24 and publishes `dist/` to [the live demo](https://jeantimex.github.io/foam/).
+
 Run `npm test` for the WebGPU regression tests. Set the `CHROME` environment variable to your Chrome or Chromium executable if it is installed outside the standard locations.
 
 ## Credits
