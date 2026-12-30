@@ -49,7 +49,70 @@ body {
   display: none;
 }
 
-.lil-gui.lil-root {
+#census {
+  position: fixed;
+  top: max(22px, env(safe-area-inset-top));
+  right: max(26px, env(safe-area-inset-right));
+  max-width: calc(100vw - 100px);
+  pointer-events: none;
+  user-select: none;
+  text-align: right;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 1px 2px #000d,
+    0 0 18px #000b;
+}
+
+#census p {
+  margin: 0;
+}
+
+#total {
+  font:
+    300 40px/1 'Segoe UI Variable Display',
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  margin-right: 4px;
+}
+
+#census ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  gap: 2px 18px;
+  font-size: 13px;
+}
+
+#census li::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: #4fa9dc;
+}
+
+#census .foam::before {
+  background: #bdf3ea;
+}
+
+#census .spray::before {
+  background: #ffa25c;
+}
+
+.loading :is(#census, #panel) {
+  visibility: hidden;
+}
+
+#panel.lil-root {
   --background-color: rgba(25, 35, 42, 0.94);
   --title-background-color: #253741;
   --widget-color: #3a4b53;
@@ -57,11 +120,79 @@ body {
   --font-size: 12px;
   --widget-height: 24px;
   --name-width: 49%;
-  margin-top: max(12px, env(safe-area-inset-top));
-  border-radius: 9px;
+  top: max(18px, env(safe-area-inset-top));
+  left: max(18px, env(safe-area-inset-left));
+  right: auto;
+  border-radius: 18px;
+  box-shadow: 0 6px 24px #0003;
   overflow: hidden;
-  max-width: calc(100vw - 30px);
-  max-height: calc(100dvh - 32px);
+  max-width: calc(100vw - 36px);
+  max-height: calc(100dvh - 90px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+#panel > .lil-title {
+  display: flex;
+  flex: 0 0 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0;
+  font-size: 14px;
+}
+
+#panel > .lil-title::before,
+#panel.lil-closed > .lil-title span {
+  display: none;
+}
+
+#panel:not(.lil-closed) > .lil-title {
+  justify-content: flex-start;
+  padding: 0 14px;
+}
+
+#panel:not(.lil-closed) > .lil-title::after {
+  content: '×';
+  font-size: 22px;
+  margin-left: auto;
+}
+
+#panel.lil-closed {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgb(13 21 25 / 62%);
+  backdrop-filter: blur(18px);
+}
+
+#panel.lil-closed > .lil-title {
+  background: transparent;
+}
+
+#panel > .lil-title:is(:hover, :focus-visible) {
+  background: #354b56;
+}
+
+@media (max-width: 660px) {
+  #census {
+    top: max(16px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+    font-size: 12px;
+  }
+
+  #total {
+    font-size: 29px;
+  }
+
+  #census ul {
+    font-size: 11px;
+    gap: 2px 10px;
+    margin-top: 4px;
+  }
+
+  body:has(#panel:not(.lil-closed)) #census {
+    visibility: hidden;
+  }
 }
 
 .basin-views {

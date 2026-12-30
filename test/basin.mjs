@@ -5,6 +5,12 @@ import { start } from './harness.mjs';
 const session = await start();
 try {
   const { page } = session;
+  const gear = '#panel > .lil-title';
+  assert.equal(await page.$eval(gear, (button) => button.getAttribute('aria-expanded')), 'false');
+  await page.click(gear);
+  await page.waitForSelector('#panel:not(.lil-closed) .basin-views', { visible: true });
+  await page.click(gear);
+  await page.waitForSelector('#panel.lil-closed');
   const eye = () => page.evaluate(() => app.view.eye);
   const opening = await eye();
   await page.mouse.move(240, 180);
@@ -21,6 +27,34 @@ try {
   await page.click('#replay');
   await page.evaluate(() => app.setPaused(true));
   assert.equal(await page.evaluate(() => !!app.camera), false);
+
+  // Compare the paused display with live records independently of the draw counters.
+  const liveCounts = await page.evaluate(async () => {
+    app.advance(2);
+    const { particles, whitewater } = app.tank.resources;
+    const liquid = new Float32Array(await readBuffer(particles));
+    const foam = new Float32Array(await readBuffer(whitewater));
+    const bits = new Uint32Array(foam.buffer);
+    const totals = [0, 0, 0];
+    for (let i = 0; i < liquid.length; i += 4) {
+      if (liquid[i] > 0) {
+        totals[0]++;
+      }
+    }
+    for (let i = 0; i < foam.length; i += 8) {
+      if (foam[i + 3] > 0) {
+        totals[(bits[i + 7] & 3) === 0 ? 2 : 1]++;
+      }
+    }
+    return totals;
+  });
+  const expected = liveCounts.reduce((sum, count) => sum + count, 0).toLocaleString('en-US');
+  await page.waitForFunction((n) => document.getElementById('total').textContent === n, {}, expected);
+  const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 });
+  assert.deepEqual(
+    await page.$$eval('#census li span', (spans) => spans.map((span) => span.textContent)),
+    liveCounts.map(compact.format),
+  );
 
   const views = await page.evaluate(async () => {
     app.advance(0.25);

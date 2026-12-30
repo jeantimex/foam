@@ -10,6 +10,7 @@ import { clamp } from '../core/math';
 import { Camera, type Limits, type Vec3 } from '../render/camera';
 import { MODES } from '../ui/views';
 import { connectSplit } from '../ui/split';
+import { particleCounter } from './census';
 import { filmView, type View } from './film';
 import { connectPointer } from './navigation';
 import { basinPanel } from './panel';
@@ -69,12 +70,14 @@ class App {
   private frameTime = 12;
   private framesAtEffort = 0;
   private inFlight = 0;
+  private readonly countParticles: () => void;
 
   constructor(
     readonly gpu: Gpu,
     readonly tank: Tank,
     readonly picture: Picture,
   ) {
+    this.countParticles = particleCounter(gpu.device, tank);
     const density = Math.min(devicePixelRatio, 2);
     this.setEffort(canvas.clientWidth * canvas.clientHeight * density ** 2 > LARGE_PICTURE ? 1 : 0);
   }
@@ -154,6 +157,9 @@ class App {
     }
     this.view = this.camera ?? filmView(this.tank.time);
     this.picture.draw(this.view, waterMoved);
+    if (waterMoved) {
+      this.countParticles();
+    }
   }
 
   /** Draw faster if frames keep arriving late, and better again if there is time. */

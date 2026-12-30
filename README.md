@@ -271,6 +271,7 @@ npm run dev
 
 Open the local URL printed by Vite and press **Play**. The demo starts paused.
 
+- Open **WebGPU Foam** with the gear in the upper left. The upper right shows the live total and rounded counts for water, foam and bubbles, and spray. Each particle counts once, even when hidden in the current view.
 - Press Play to follow the water automatically. Click or tap the scene to take control of the camera. Replay restores the automatic camera.
 - Drag to pan, Shift-drag to orbit, and scroll to zoom toward the pointer after taking control. Right-drag to stir.
 - Press **Space** to pause or resume, **R** to replay and **T** to toggle the tap.
