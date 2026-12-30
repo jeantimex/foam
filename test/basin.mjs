@@ -1,0 +1,192 @@
+/** Check camera control, view comparisons, droplet contact and bubble merging in foam. */
+import assert from 'node:assert/strict';
+import { start } from './harness.mjs';
+
+const session = await start();
+try {
+  const { page } = session;
+  const eye = () => page.evaluate(() => app.view.eye);
+  const opening = await eye();
+  await page.mouse.move(240, 180);
+  await page.mouse.wheel({ deltaY: 80 });
+  await page.click('#play');
+  await page.waitForFunction(() => app.tank.time >= 0.1);
+  assert.notDeepEqual(await eye(), opening);
+  assert.equal(await page.evaluate(() => !!app.camera), false);
+
+  await page.mouse.click(240, 180);
+  const { stopped, clickedAt } = await page.evaluate(() => ({ stopped: app.camera.eye, clickedAt: app.tank.time }));
+  await page.waitForFunction((t) => app.tank.time > t + 0.1, {}, clickedAt);
+  assert.deepEqual(await eye(), stopped);
+  await page.click('#replay');
+  await page.evaluate(() => app.setPaused(true));
+  assert.equal(await page.evaluate(() => !!app.camera), false);
+
+  const views = await page.evaluate(async () => {
+    app.advance(0.25);
+    const time = app.tank.time;
+    const buttons = [...document.querySelectorAll('.basin-views button')];
+    const selected = [];
+    const sizes = [];
+    const adjust = (name, value) => {
+      const input = document.querySelector(`input[aria-describedby="foam-help-${name}"]`);
+      input.value = String(value);
+      input.dispatchEvent(new Event('input'));
+    };
+    const divider = document.getElementById('split');
+    for (const button of buttons) {
+      button.click();
+      if (app.picture.mode === 2) {
+        for (const size of [0, 0.25, 0.45]) {
+          adjust('particleSize', size);
+          app.advance(0);
+          sizes.push(app.tank.water.particleSize);
+        }
+      }
+      app.advance(0);
+      await app.gpu.device.queue.onSubmittedWorkDone();
+      selected.push([app.picture.mode, button.textContent, button.getAttribute('aria-pressed'), divider.hidden]);
+    }
+    const splits = [];
+    for (const key of ['End', 'Home', 'ArrowRight']) {
+      divider.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      splits.push(app.picture.split);
+      app.advance(0);
+    }
+    divider.dispatchEvent(new MouseEvent('dblclick'));
+    splits.push(app.picture.split);
+    buttons[0].click();
+    const coverage = [0, 0.5, 2, 1].map((amount) => {
+      adjust('coverage', amount);
+      app.advance(0);
+      return app.tank.foam.coverage;
+    });
+    await app.gpu.device.queue.onSubmittedWorkDone();
+    return { selected, splits, sizes, coverage, hidden: divider.hidden, elapsed: app.tank.time - time };
+  });
+  assert.deepEqual(views.sizes, [0, 0.25, 0.45]);
+  assert.deepEqual(views.coverage, [0, 0.5, 2, 1]);
+  assert.deepEqual(views.splits, [1, 0, 0.02, 0.5]);
+  assert.ok(views.hidden);
+  assert.equal(views.elapsed, 0);
+  assert.deepEqual(
+    views.selected,
+    ['Beauty', 'Clay', 'Particles', 'Wetness', 'Mesh'].map((name, i) => [i, name, 'true', i === 0]),
+  );
+  // Isolated drops on the chute and floor should settle, but still respond to a push.
+  const drops = await page.evaluate(async () => {
+    const { tank, gpu } = app;
+    tank.reset();
+    tank.tapOpen = false;
+    const { queue } = gpu.device;
+    const seeds = new Float32Array([1.45, 1.08, 0.788, 1, 3.9, 1.08, 0.057, 2]);
+    queue.writeBuffer(tank.resources.particles, 0, seeds);
+    queue.writeBuffer(tank.resources.motions, 0, new Float32Array(24));
+    async function positions() {
+      const particles = new Float32Array(await readBuffer(tank.resources.particles));
+      const points = [];
+      for (let i = 0; i < particles.length; i += 4) {
+        if (particles[i] > 0) {
+          points[particles[i + 3] - 1] = Array.from(particles.slice(i, i + 3));
+        }
+      }
+      return points;
+    }
+    for (let i = 0; i < 30; i++) {
+      tank.step();
+    }
+    const settled = await positions();
+    for (let i = 0; i < 30; i++) {
+      tank.step();
+    }
+    const still = await positions();
+    for (const [x, y, z] of still) {
+      tank.stir = { position: [x - 3.04, y - 1.08, z - 0.24], velocity: [1, 0, 0], strength: 0.5 };
+      for (let i = 0; i < 4; i++) {
+        tank.step();
+      }
+    }
+    return { settled, still, moved: await positions() };
+  });
+  assert.equal(drops.still.length, 2);
+  assert.deepEqual(drops.settled, drops.still);
+  for (const i of [0, 1]) {
+    assert.ok(drops.moved[i][0] > drops.still[i][0] + 0.001);
+  }
+  const counts = await page.evaluate(async () => {
+    const { tank, gpu } = app;
+    const { device } = gpu;
+    tank.reset();
+    tank.upload();
+    const resources = { ...tank.resources, params: tank.foamParams };
+    const layers = new Float32Array(resources.foamLayers.size / 4);
+    const particles = new Float32Array(512 * 8);
+    const bits = new Uint32Array(particles.buffer);
+
+    async function trial(speed, spacing = 0.0023, density = 1, root = 24) {
+      // 256 isolated pairs, each with two equal caps.
+      for (let i = 0; i < 512; i++) {
+        const x = 1.2 + Math.floor(i / 32) * 0.04 + (i % 2) * spacing;
+        const y = 0.4 + (Math.floor(i / 2) % 16) * 0.04;
+        particles.set([x, y, 0.3, 3, i % 2 ? -speed : speed, 0, 0, 0], i * 8);
+        bits[i * 8 + 7] = (root << 26) | (i << 2) | 1;
+      }
+      device.queue.writeBuffer(resources.whitewater, 0, particles);
+      device.queue.writeBuffer(resources.foamLayers, 0, layers.fill(density));
+      const encoder = device.createCommandEncoder();
+      encoder.clearBuffer(resources.pitSpots);
+      const pass = encoder.beginComputePass();
+      for (const name of ['claimSpots', 'packBubbles', 'mergeBubbles']) {
+        gpu.run(pass, tank.kernels[name], resources, [512]);
+      }
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+      const result = new Uint32Array(await readBuffer(resources.whitewater));
+      let merged = 0;
+      for (let i = 7; i < particles.length; i += 16) {
+        const a = result[i] >>> 26;
+        const b = result[i + 8] >>> 26;
+        if (a && b && a <= root && b <= root) {
+          continue;
+        }
+        // Doubling volume multiplies the encoded square root of radius by 2^(1/6).
+        if ((a && b) || Math.abs(a + b - root * 2 ** (1 / 6)) >= 1) {
+          throw new Error('Invalid merged pair');
+        }
+        merged++;
+      }
+      return merged;
+    }
+
+    async function growthTrial(growth, root = 34, spacing = 0.005) {
+      tank.foam.largeGrowth = growth;
+      tank.updateSettings();
+      return trial(0.06, spacing, 1, root);
+    }
+
+    return {
+      still: await trial(0),
+      gentle: await trial(0.06),
+      fast: await trial(0.24),
+      separating: await trial(-0.24),
+      apart: await trial(0.24, 0.005),
+      thin: await trial(0.24, 0.0023, 0.05),
+      disabled: await growthTrial(0),
+      normal: await growthTrial(1),
+      boosted: await growthTrial(4),
+      large: await growthTrial(5, 44, 0.0085),
+      largeBoosted: await growthTrial(8, 44, 0.0085),
+      largeStill: await trial(0, 0.0085, 1, 44),
+      largeThin: await trial(0.06, 0.0085, 0.05, 44),
+    };
+  });
+  console.log(counts);
+  assert.equal(counts.still + counts.separating + counts.apart + counts.thin, 0);
+  assert.ok(counts.fast > counts.gentle && counts.gentle > 0);
+  assert.ok(counts.disabled === 0 && counts.boosted > counts.normal && counts.normal > 0);
+  assert.ok(counts.largeBoosted > 2 * counts.large && counts.large > 0);
+  assert.equal(counts.largeStill + counts.largeThin, 0);
+  assert.deepEqual(session.errors, []);
+} finally {
+  await session.close();
+}

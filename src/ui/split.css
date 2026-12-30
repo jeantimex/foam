@@ -1,0 +1,82 @@
+/* --------------------------------------------------------------------------------------------------------------------
+   Comparison divider
+   ----------------------------------------------------------------------------------------------------------------- */
+
+/* A wide invisible strip that is easy to grab. It leans with the line, and reaches past the window so no end shows. */
+#split {
+  --lean: 0rad;
+  position: fixed;
+  top: -10vh;
+  bottom: -10vh;
+  transform: rotate(var(--lean));
+  left: 50%;
+  width: 44px;
+  margin-left: -22px;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+/* The line itself */
+#split::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 21px;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 8px rgb(0 0 0 / 60%);
+}
+
+/* Knob and labels stay upright. */
+.knob,
+.side {
+  rotate: calc(-1 * var(--lean));
+}
+
+.knob {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: #fff;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 50%);
+  transition: scale var(--ease);
+}
+
+#split:hover .knob,
+#split.dragging .knob {
+  scale: 1.1;
+}
+
+#split:focus-visible .knob {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.side {
+  position: absolute;
+  top: calc(10vh + 112px);
+  padding: 4px 11px;
+  border-radius: 9px;
+  background: var(--glass);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.side.left {
+  right: 32px;
+}
+
+.side.right {
+  left: 32px;
+}

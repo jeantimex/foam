@@ -1,0 +1,28 @@
+{
+  "name": "foam",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node test/basin.mjs",
+    "check:basin": "node test/basin.mjs",
+    "lint": "oxlint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@webgpu/types": "^0.1.74",
+    "oxlint": "1.99.0",
+    "prettier": "3.10.3",
+    "prettier-plugin-wgsl": "0.1.15",
+    "puppeteer-core": "^26.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "lil-gui": "^0.21.0"
+  }
+}

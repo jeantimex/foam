@@ -1,0 +1,134 @@
+import GUI from 'lil-gui';
+import { MODES } from '../ui/views';
+import type { Tank } from './tank';
+
+const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | 'reset', string> = {
+  particleSize:
+    'Particles view only. Shrink blue water dots to see mint foam and pale bubbles. Zero hides the water dots.',
+  waterColor: 'Tints deeper water more strongly than shallow drops. White leaves clear water untinted.',
+  transparency: 'Lower this to obscure the bottom. At 1, only the tint and trapped bubbles affect clarity.',
+  reflections: 'Scales surface reflections. Lower it to see through glare on the water.',
+  solver: 'PIC damps motion. APIC preserves swirls. FLIP keeps more momentum and fine ripples. Switch during playback.',
+  apic: 'APIC only. Lower this to soften small swirls. Zero gives PIC motion.',
+  flipDamping: 'FLIP only. Mixes in more PIC each second to reduce noise and calm ripples.',
+  pressureSteps: 'More iterations keep water volume steadier but cost more GPU time per step.',
+  wallDrag: 'Slows fast water as it runs along the steel chute and walls.',
+  filmDrag: 'Slows thin sheets of water on steel as the stream drains away.',
+  coverage: '0 hides foam and bubbles, 1 is the original look, 2 adds coverage. Works while paused.',
+  filmColor: 'Tints the thin layer of foam between bubbles. White keeps the natural lighting.',
+  filmBrightness: 'Brightens or darkens the foam layer without changing its opacity.',
+  opacity: 'Lower this to see more water through the foam and bubble caps.',
+  shadow: 'Darkens the water beneath nearby foam. Set to zero to remove the shadow.',
+  color: 'Tints the bubble caps and fine rims. Use Film color for the layer between them.',
+  backing: 'Adds a denser cushion of fine foam around each bubble, especially large ones.',
+  capHeight: 'Sets dome height as a fraction of bubble diameter. At 0.28 it rises 28% as high as it is wide.',
+  upperLight: 'Brightens the reflected arc along the top of large bubbles.',
+  arcWidth: 'Widens the bright arc at the top of each large bubble.',
+  lowerLight: 'Brightens the lower rim where a large bubble meets the foam.',
+  detail: 'Raises the contrast of tiny bubbles. Lower it for a smoother film.',
+  airRate: 'Scales all new foam from moving water. Zero stops new air from entering the water.',
+  impactThreshold: 'Raise this to require a harder collision before a stream or stirred wave makes foam.',
+  tumbleRate: 'Scales foam from fast, swirling water even when there is no direct impact.',
+  seedDensity: 'Minimum local foam layers needed for a new cap. Raise it to keep thin edges finer.',
+  surfaceLife: 'At 2×, bubbles use up their remaining life half as fast on the surface.',
+  bubbleLife: 'At 2×, submerged bubbles age half as fast while rising through the water.',
+  bubbleRise: 'Higher values bring trapped bubbles to the surface faster.',
+  spread: 'Strengthens small swirls that spread and stretch the edges of foam patches.',
+  stirRadiusCm: 'Sets how wide a patch of water you move with a right-button drag, in centimetres.',
+  stirFoam: 'Adds foam where stirred water slows and tumbles. Zero keeps only natural wave foam.',
+  birthRate: 'Controls how readily new bubbles appear in dense foam during playback.',
+  mergeRate: 'Higher values make bubbles more likely to merge when pressed together.',
+  largeGrowth: 'Helps larger bubbles merge in dense foam. Try 5–8 during playback. The original setting was 2.1.',
+  wallSpacing: 'Sets the target gap between bubble rims in millimetres. Lower it to pack them closer.',
+  reset: 'Restore the initial water, solver and foam settings without restarting the simulation.',
+};
+
+/** Shading can be compared on a paused frame. Growth needs moving water. */
+export function basinPanel({ water, foam }: Tank, update: () => void, onView: (index: number) => void) {
+  const gui = new GUI({ title: 'WebGPU Foam', width: 300 });
+  const views = document.createElement('div');
+  views.className = 'basin-views';
+  views.setAttribute('role', 'group');
+  views.setAttribute('aria-label', 'View');
+  gui.$children.append(views);
+  const buttons = MODES.map((name, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = name;
+    button.title = `${name} (${index + 1})`;
+    button.style.setProperty('--i', String(index));
+    button.addEventListener('click', () => selectView(index));
+    views.append(button);
+    return button;
+  });
+  function selectView(index: number) {
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+    size.domElement.toggleAttribute('hidden', index !== 2);
+    onView(index);
+  }
+  const size = gui.add(water, 'particleSize', 0, 1.5, 0.01).name('Water particle size');
+  const liquid = gui.addFolder('Water').close();
+  liquid.addColor(water, 'waterColor').name('Water color');
+  liquid.add(water, 'transparency', 0, 1, 0.01).name('Transparency');
+  liquid.add(water, 'reflections', 0, 2, 0.01).name('Reflections');
+  const solver = liquid.add(water, 'solver', { PIC: 'pic', APIC: 'apic', FLIP: 'flip' }).name('Solver');
+  const affine = liquid.add(water, 'apic', 0, 1, 0.01).name('APIC strength');
+  const damping = liquid.add(water, 'flipDamping', 0, 60, 1).name('FLIP damping');
+  const syncSolver = () => {
+    affine.enable(water.solver === 'apic');
+    damping.enable(water.solver === 'flip');
+  };
+  solver.onChange(syncSolver);
+  syncSolver();
+  liquid.add(water, 'pressureSteps', 10, 60, 1).name('Pressure iterations');
+  liquid.add(water, 'wallDrag', 0, 8, 0.1).name('Wall drag');
+  liquid.add(water, 'filmDrag', 0, 30, 0.5).name('Water film drag');
+
+  const look = gui.addFolder('Foam appearance');
+  look.add(foam, 'coverage', 0, 2, 0.01).name('Foam & bubbles');
+  look.addColor(foam, 'filmColor').name('Film color');
+  look.add(foam, 'filmBrightness', 0, 2, 0.01).name('Film brightness');
+  look.add(foam, 'opacity', 0, 1.3, 0.01).name('Film opacity');
+  look.add(foam, 'shadow', 0, 1, 0.01).name('Foam shadow');
+  look.addColor(foam, 'color').name('Bubble color');
+  look.add(foam, 'backing', 0, 2, 0.01).name('Foam around bubbles');
+  look.add(foam, 'capHeight', 0.12, 0.4, 0.01).name('Large bubble height');
+  look.add(foam, 'upperLight', 0, 2, 0.01).name('Upper highlight');
+  look.add(foam, 'arcWidth', 0.3, 2, 0.01).name('Highlight width');
+  look.add(foam, 'lowerLight', 0, 1, 0.01).name('Lower rim');
+  look.add(foam, 'detail', 0, 1.5, 0.01).name('Fine bubbles');
+
+  const formation = gui.addFolder('Foam formation').close();
+  formation.add(foam, 'airRate', 0, 3, 0.05).name('Air entrainment');
+  formation.add(foam, 'impactThreshold', 0.25, 3, 0.05).name('Impact threshold');
+  formation.add(foam, 'tumbleRate', 0, 5, 0.05).name('Turbulence foam');
+  formation.add(foam, 'stirRadiusCm', 2, 15, 0.5).name('Stir radius (cm)');
+  formation.add(foam, 'stirFoam', 0, 3, 0.05).name('Stir foam');
+
+  const life = gui.addFolder('Lifetime and motion').close();
+  life.add(foam, 'surfaceLife', 0.05, 4, 0.05).name('Surface life (×)');
+  life.add(foam, 'bubbleLife', 0.05, 4, 0.05).name('Underwater life (×)');
+  life.add(foam, 'bubbleRise', 0, 3, 0.05).name('Rise speed (×)');
+  life.add(foam, 'spread', 0, 3, 0.05).name('Foam spread');
+
+  const growth = gui.addFolder('Bubble growth').close();
+  growth.add(foam, 'seedDensity', 0.05, 1.5, 0.01).name('Min. foam density');
+  growth.add(foam, 'birthRate', 0, 3, 0.05).name('New bubbles');
+  growth.add(foam, 'mergeRate', 0, 3, 0.05).name('Merge rate');
+  growth.add(foam, 'largeGrowth', 0, 10, 0.05).name('Large bubble growth');
+  growth.add(foam, 'wallSpacing', 0.2, 1.5, 0.01).name('Gap (mm)');
+  gui.onChange(update);
+  gui.add({ reset: () => gui.reset() }, 'reset').name('Reset settings');
+  for (const controller of gui.controllersRecursive()) {
+    const help = document.createElement('div');
+    help.className = 'foam-help';
+    help.id = `foam-help-${controller.property}`;
+    help.textContent = descriptions[controller.property as keyof typeof descriptions];
+    controller.domElement.after(help);
+    for (const input of controller.domElement.querySelectorAll('input, button, select')) {
+      input.setAttribute('aria-describedby', help.id);
+    }
+  }
+  gui.close();
+  return selectView;
+}

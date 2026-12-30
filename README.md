@@ -1,0 +1,292 @@
+# Foam
+
+**[Open the live demo](https://jeantimex.github.io/foam/) · [Follow a bubble](#how-foam-forms) · [Tune the simulation](#parameter-guide) · [Run locally](#run-locally)**
+
+Foam is a real-time WebGPU simulation of the bubbles that form when a stream hits a pool. Watch the point of impact, then follow the white streaks downstream. The water turns white almost immediately. The larger, clear bubbles often appear later, away from the strongest part of the jet.
+
+[![Branching ribbons of foam and clusters of clear bubbles drifting across the steel basin](docs/images/hero.png)](https://jeantimex.github.io/foam/)
+
+## The idea
+
+![Real foam floating over a rocky bed, with larger bubbles clustered inside patches of fine white foam](docs/images/real-foam-reference.png)
+
+*Reference photograph of real foam and bubbles.* Look at the small patch on the right. A cluster of large, clear bubbles sits near its centre, surrounded by a dense fringe of tiny bubbles.
+
+Start with many tiny bubbles. Let the water carry them, collect them into patches and press neighbouring bubbles together. How much of the larger pattern can emerge from those local interactions?
+
+The simulation answers that question at two scales. **Fine foam** is a population of moving particles. Each represents an amount of unresolved foam. Their local density gives the white layer its shape. **Clear bubbles** are individual domes, called *caps* here. A surface particle can carry one cap. It needs room to appear, surrounding foam to support it and a closing neighbour to grow by merging.
+
+That distinction explains why a hard impact can produce a bright white streak full of tiny bubbles while a gentler current a few centimetres away produces larger ones. The impact supplies air. The flow brings particles together. Violent motion can also burst the caps.
+
+### Inspect one frame
+
+These three crops show the same moment, ten seconds into the high-detail simulation. Follow the curved white band just to the right of the falling water.
+
+| Water alone | Whitewater particles | Finished frame |
+| --- | --- | --- |
+| ![Water surface with foam coverage disabled](docs/images/water.jpg) | ![Dense mint surface particles, pale submerged bubbles and orange spray](docs/images/particles.jpg) | ![The same curved band shaded as a white film with clear caps](docs/images/foam.jpg) |
+| Beauty with **Foam & bubbles** at 0 | Particles with **Water particle size** at 0 | Beauty with **Foam & bubbles** at 1 |
+
+Press **Play**, wait for the white band, then press **Space**. In **WebGPU Foam**, try the settings above without advancing time. Press **3** and drag the divider to compare Particles with Beauty. Mint dots are surface foam, pale blue dots are submerged bubbles and orange dots are spray. The dots show simulation records. The final image also contains fine detail added during shading.
+
+## How foam forms
+
+The diagrams below are animated schematics. The simulation frames above come directly from the WebGPU renderer.
+
+### 1. Where does air enter the water?
+
+![Side view of a stream slowing down, trapping air and carrying bubbles under the surface before they rise](docs/images/entrainment.svg)
+
+A fast stream sliding along the chute has plenty of speed. Why does most foam appear at the pool? The shader asks **how much slower is the water ahead, and is there enough of it to trap air?**
+
+After the liquid solver updates the water, [plunge.wgsl](src/shaders/basin/plunge.wgsl) visits each active liquid particle. It rejects isolated drops and deeply buried particles. The local water fill must be at least 0.35 and at least one probe two grid cells above or to the sides must read 0.40 or less.
+
+For a candidate moving in direction `d`, the shader samples the fluid ahead. Here `dx` is one liquid grid cell and `ramp(a, b, x)` rises smoothly from zero at *a* to one at *b*.
+
+```text
+ahead      = position + 2.5 × dx × d
+slowdown   = (speed − dot(velocity(ahead), d)) / impactThreshold
+depth      = ramp(0.30, 0.80, fill(position + 6 × dx × d))
+plunge     = ramp(0.45, 1.70, slowdown)
+           × ramp(0.50, 0.80, fill(ahead))
+           × (0.03 + 0.97 × depth)
+```
+
+At the default threshold, a stream moving at 2 m/s into water moving at 1 m/s in the same direction has a 1 m/s slowdown. It falls inside the active range. Double **Impact threshold** and the effective slowdown drops to 0.5 m/s, barely above onset. A shallow sheet also gets as little as 3% of the deep-water contribution.
+
+Two other paths can supply air.
+
+- **Tumbling** uses the larger of local spin and 3.5 times the magnitude of compressive velocity gradients, adjusted for cell size. Its ramps cover 38–120 s⁻¹ and 0.5–1.6 m/s. Its default peak contribution in deep water is 0.03.
+- **Stirring** looks for moving, tumbling water converging on slower water near an active pointer. Its influence fades between 20 and 40 cm from the pointer, so a wave can break beyond the brush itself.
+
+The strongest of the three contributions wins. This keeps the same collision from counting three times. **Air entrainment** scales the result. The shader multiplies by the volume represented by the liquid particle, a quality-dependent rate and the time step. Random rounding lets a small expected count occasionally produce a particle. Each invocation emits at most eight.
+
+### 2. One particle can be spray, foam or a submerged bubble
+
+New [whitewater records](src/shaders/shared/records.wgsl) start as fine foam with the water’s velocity, a small position offset, an identity and a randomized life budget. [diffuse.wgsl](src/shaders/whitewater/diffuse.wgsl) samples the local water fill to decide how each record moves.
+
+| Environment | State | Motion |
+| --- | --- | --- |
+| Almost empty space, with air below | Spray | Gravity and air drag carry the droplet until it lands or hits a solid. |
+| Near the water surface | Foam | Local flow carries it sideways. A correction toward 0.45 fill keeps it on the moving surface where the fill gradient is clear. |
+| Surrounded by water | Bubble | Water velocity plus an upward drift of 0.06–0.38 m/s at default rise speed. Crowded clouds also diffuse sideways and vertically. |
+
+The previous state matters. A submerged bubble can stay submerged at 0.80 fill. A surface speck needs 0.95 fill to submerge by that same test. Both have a second test that also samples water overhead. This difference prevents small ripples from repeatedly switching the particle between states.
+
+A particle carries its remaining life through these transitions. At birth the budget is `min(8, 0.1 − 2.2 ln(U))` for a uniform random sample *U* bounded away from zero. In this scene, one second on the surface spends `1 / (5 × surfaceLife)` units. One second underwater spends `0.12 / bubbleLife`. Spray has its own shorter limits. A particle disappears when its budget runs out, while a cap can burst and leave its carrier alive.
+
+### 3. How scattered specks become a patch
+
+![Top view of surface particles drifting together, a density map and the resulting patch](docs/images/gathering.svg)
+
+Imagine following two specks on the edge of a patch. The current moves both downstream. The speck closer to the patch also feels a sideways pull toward its neighbours. Inside the patch, crowding pushes back. The balance lets a patch travel while keeping a recognizable edge.
+
+1. [scatter.wgsl](src/shaders/whitewater/scatter.wgsl) counts surface particles on a horizontal map with **6 mm cells**. Submerged bubbles go into a separate 3D grid. Spray contributes to neither count.
+2. [raft.wgsl](src/shaders/whitewater/raft.wgsl) smooths the count over a 5 × 5 neighbourhood using weights `[1, 4, 6, 4, 1] / 16` along each axis. It converts the result to layers. **One layer** means enough foam to cover the local area once. The conversion accounts for how much foam each particle represents.
+3. [cohere.wgsl](src/shaders/whitewater/cohere.wgsl) blurs the map over a wider neighbourhood and combines attraction toward nearby foam with resistance to crowding. Each cell stores a scalar potential. Foam slides downhill along its negative gradient.
+4. [diffuse.wgsl](src/shaders/whitewater/diffuse.wgsl) adds that sideways drift to the water velocity, small eddies and a random walk. The slide speed is capped at 0.32 m/s. Strong shear weakens the gathering effect, and dense patches damp the eddies and jitter.
+
+As horizontal water speed drops from 0.18 to 0.05 m/s, the packed-foam path damps horizontal motion to zero. A still patch can keep its shape while its particles age.
+
+In moving water, **Foam spread** can stretch a patch into fine strands even when the amount of air entering the water stays the same. The control scales the small eddies. The density field still gathers particles when spread is zero.
+
+### 4. How a visible bubble grows
+
+![Three cases for cap contact. Stationary neighbours stay separate, a thin strand lacks support, and a closing pair in a dense patch can merge](docs/images/merging.svg)
+
+**Seeding.** A surface particle without a cap can try to grow one. [packing.wgsl](src/shaders/basin/packing.wgsl) first tests a probability of `birthRate × dt / 0.15` per packing attempt. Local density must reach **0.35 layers** by default. The proposed radius is 1–1.38 mm before quantization. If the cap would overlap an existing neighbour including the requested gap, the attempt fails.
+
+**Spacing.** [claim.wgsl](src/shaders/basin/claim.wgsl) snapshots positions and radii and keeps the largest cap in each 2 mm map cell. Caps more than 20 mm apart vertically ignore each other. For each nearby pair, the shader computes
+
+```text
+overlap = radiusA + radiusB + gap − horizontalDistance
+strain  = overlap / min(radiusA, radiusB)
+```
+
+Positive overlap makes the pair push apart. The smaller cap moves farther because the weights scale with radius cubed. Each cap remembers the neighbour with the greatest strain and sums the strain from all contacts. A correction moves a cap at most 0.33 mm per packing pass.
+
+**Support.** A dense line can be only one bubble wide. The shader looks 12 mm away in four directions and uses the thinnest of those samples. A smooth ramp from 0.10 to 0.44 layers turns it into a support value from zero to one. The local radius limit interpolates from the seed radius to **8.5 mm** using support squared. A cap that drifts onto a narrow strand gradually shrinks toward that limit.
+
+**Merging.** The pair must actually be closing along the line between their centres. The squeeze factor rises from zero at 4 mm/s to one at 45 mm/s. Support must exceed 0.35 and each candidate must be below 95% of its local limit. This 0.35 is a dimensionless support test, separate from the adjustable seed density.
+
+```text
+rate = mergeRate × growth × support × squeeze
+     × (15 × summedStrain + 155 × closingSpeed) / resistance
+```
+
+Here closing speed is in m/s. The shader compares a shared random sample for the pair with `rate × dt`. Resistance increases roughly with the cube of the larger radius. **Large bubble growth** helps established caps overcome that slowdown, especially inside a well-supported patch.
+
+Only mutual choices merge. If A chooses B and B chooses C, A cannot absorb B on that pass. A successful pair combines its volume proxy and moves the surviving cap to the volume-weighted horizontal centre.
+
+```text
+newRadius = (radiusA³ + radiusB³)^(1/3)
+```
+
+Two 2 mm caps produce a radius of about **2.52 mm** before rounding. A result above 8.5 mm is rejected. The smaller carrier returns to fine foam. [pitsize.wgsl](src/shaders/basin/pitsize.wgsl) stores the square root of normalized radius in six bits, giving small bubbles finer size steps.
+
+**Bursting.** Fast, disordered flow and sparse surrounding foam raise the chance that a cap loses its radius. The white speck can survive, move elsewhere and seed another cap. This makes a churning impact zone and a quiet patch look different even at similar particle densities.
+
+### 5. What makes the film white and the caps clear?
+
+[Picture.draw](src/basin/picture.ts) first finds the front surface of the water. [specks.wgsl](src/shaders/basin/specks.wgsl) draws soft particle footprints, fine rims and a cushion of foam around larger bubbles. [pits.wgsl](src/shaders/basin/pits.wgsl) draws the clear domes into a separate texture containing their normals and rim radii.
+
+[basinfoam.wgsl](src/shaders/basin/basinfoam.wgsl) uses the same layer map that holds the patch together to shade its white film. The clear centres show more of the darker water below. Highlights and a lower rim make their curvature visible. Underwater, [milk.wgsl](src/shaders/basin/milk.wgsl) uses the volume of submerged bubbles to give the water a cloudy appearance.
+
+This is a particle model with an approximate film and a probabilistic rule for rupture. The renderer adds detail below the particle scale. The solver does not resolve the thickness of each liquid wall or track the gas pressure inside each bubble.
+
+### 6. Reading the Clay view
+
+![Beauty on the left and Clay on the right, revealing rounded bubble caps above a finely textured foam layer](docs/images/clay.png)
+
+Pause with **Space**, press **2** and drag the divider across the band of foam near the centre. The dark circles in Beauty can look like holes. In Clay, the light falling across each dome reveals how far it rises above the surrounding film.
+
+[Clay shading](src/shaders/basin/inspect.wgsl) removes reflections and transparency from the water. [The foam shader](src/shaders/basin/basinfoam.wgsl) uses the slope of the layer map to shade the film, adds fine texture from particle footprints and uses each cap’s own surface normals to light its dome.
+
+With the frame still paused, adjust **Large bubble height**. Watch the shading change across the larger domes while their rims stay in place.
+
+### 7. Reading the Particles view
+
+![Beauty on the left and Particles on the right, with dense bands of mint foam particles floating above blue water particles](docs/images/beauty-particles.png)
+
+Press **3** and follow the narrow band of foam across the divider. In Beauty, a white film connects the clear bubbles. In Particles, the same band contains hundreds of mint dots. Each dot represents a surface particle, including those carrying no visible cap.
+
+[The particle shader](src/shaders/basin/grains.wgsl) draws blue dots for liquid water, mint for surface foam, pale blue for submerged bubbles and orange for spray. The displayed dot size comes from the grid spacing and view settings. It tells you little about the radius of a clear cap.
+
+Pause and lower **Water particle size** to **0**. The blue liquid dots disappear, making it easier to spot submerged bubbles beneath gaps in the foam. The simulation stays on the same frame.
+
+### 8. Reading the Mesh view
+
+![Beauty on the left and Mesh on the right, with small bubble domes rising above the larger triangles of the water surface](docs/images/mesh.png)
+
+Pause with **Space**, press **5** and drag the divider across a large bubble. Watch the highlight in Beauty give way to a curved outline in Mesh. Several small caps can fit inside a single water triangle because the water surface and the caps use different representations.
+
+- **Water and fine foam.** [wireframe.wgsl](src/shaders/shared/wireframe.wgsl) splits each solver cell into six tetrahedra and computes the edges that marching tetrahedra would produce from the water density field. The grey foam layer reuses those edges.
+- **Individual caps.** [The cap shader](src/shaders/basin/basinfoam.wgsl) projects a triangular pattern onto each curved dome. As a cap gets smaller on screen, the interior lines fade first, leaving the rim.
+
+Both wireframes are drawn per pixel for inspection. The simulation stores the water field and bubble records, so counting triangles here cannot tell you how many particles formed the patch. Press **3** to inspect those particles directly.
+
+## Parameter guide
+
+Open **WebGPU Foam**. The names below match [panel.ts](src/basin/panel.ts). [Tank.updateSettings](src/basin/tank.ts) supplies the defaults and converts the units for the [shader controls](src/shaders/basin/foamcontrols.wgsl). Change formation, lifetime and growth during playback. Pause to compare appearance on identical particles.
+
+### Foam formation
+
+| Control | Default | Range | What changes |
+| --- | ---: | ---: | --- |
+| Air entrainment | 1 | 0–3 | Scales all new whitewater. At 0, existing particles continue moving and ageing. |
+| Impact threshold | 1 | 0.25–3 | Higher values require a greater velocity drop for plunge and stir emission. The independent tumbling path remains active. |
+| Turbulence foam | 1 | 0–5 | Scales the contribution from spin and compression. Raising it has little effect where the plunge already dominates. |
+| Stir radius (cm) | 6 | 2–15 | Widens the water impulse from a right-drag. The resulting wave can generate foam beyond that radius. |
+| Stir foam | 1 | 0–3 | Scales the extra emission from breaking waves near the pointer. At 0, stirring still moves water and can trigger ordinary entrainment. |
+
+### Lifetime and motion
+
+| Control | Default | Range | What changes |
+| --- | ---: | ---: | --- |
+| Surface life (×) | 1 | 0.05–4 | At 2, foam spends its surface life budget half as fast. Older trails extend farther downstream. |
+| Underwater life (×) | 1 | 0.05–4 | Higher values let more submerged particles survive a long trip to the surface. |
+| Rise speed (×) | 1 | 0–3 | Scales upward drift relative to the water. At 0, the current can still carry bubbles upward. |
+| Foam spread | 1 | 0–3 | Scales small swirls that stretch patch edges. It does not change the emission rate. |
+
+### Bubble growth
+
+| Control | Default | Range | What changes |
+| --- | ---: | ---: | --- |
+| Min. foam density | 0.35 | 0.05–1.5 | Minimum local layers for a new cap. Raise it to keep thin fringes fine. |
+| New bubbles | 1 | 0–3 | Scales seed attempts on existing fine foam. At 0, clear caps stop appearing from new seeds, while the white film can still form. |
+| Merge rate | 1 | 0–3 | Scales the probability of an eligible pair merging. At 0, caps still appear and push apart. |
+| Large bubble growth | 3.5 | 0–10 | Growth weighting starts at 1.4 mm radius and reaches its full setting at 2.4 mm. Values from 2.1 to 8 also ease resistance for larger, well-supported caps. |
+| Gap (mm) | 0.65 | 0.2–1.5 | Target distance between rims. A wider gap excludes more seed locations and makes existing caps interact at greater distances. |
+
+### Foam appearance
+
+These controls affect the image. Changing them while paused does not advance the solver.
+
+| Control | Default | Range | What changes |
+| --- | ---: | ---: | --- |
+| Foam & bubbles | 1 | 0–2 | Scales visible coverage and underwater cloudiness. Set to 0 to reveal the water beneath. |
+| Film color | White | RGB | Tints the fine layer between caps. |
+| Film brightness | 1 | 0–2 | Scales the light from the film without changing opacity. |
+| Film opacity | 1 | 0–1.3 | Controls how much water shows through the film and caps. |
+| Foam shadow | 0.2 | 0–1 | Darkens water near the foam. |
+| Bubble color | White | RGB | Tints clear caps and fine rims. |
+| Foam around bubbles | 1 | 0–2 | Builds up the visible cushion of fine foam around caps. |
+| Large bubble height | 0.28 | 0.12–0.4 | Height as a fraction of diameter. At 0.28, a 10 mm wide large cap rises 2.8 mm above its rim. |
+| Upper highlight | 1 | 0–2 | Brightness of the reflected upper arc. |
+| Highlight width | 1 | 0.3–2 | Width of that arc. |
+| Lower rim | 0.24 | 0–1 | Brightness where the lower edge meets the film. |
+| Fine bubbles | 1 | 0–1.5 | Contrast of tiny bubble detail in the film. |
+
+### Water and solver settings
+
+The water solver changes the velocity and fill fields sampled by the foam shaders. A change in the current can affect both where air enters and where caps meet.
+
+| Control | Default | Range | Effect |
+| --- | ---: | --- | --- |
+| Solver | APIC | PIC, APIC, FLIP | PIC damps motion. APIC preserves local rotation. FLIP carries more fine-scale motion forward. |
+| APIC strength | 1 | 0–1 | Reduces the affine contribution toward PIC as it approaches zero. |
+| FLIP damping | 18 | 0–60 | Mixes in more PIC damping as the value rises. |
+| Pressure iterations | 20 / 30 / 36 | 10–60 | Defaults for lite / medium / high. Extra pressure sweeps reduce volume drift at greater GPU cost. |
+| Wall drag | 2.5 | 0–8 | Slows water running along the steel, changing the speed at impact. |
+| Water film drag | 10 | 0–30 | Slows thin sheets draining over steel. |
+| Water color | White | RGB | Tints deeper water more strongly. |
+| Transparency | 1 | 0–1 | Lower values obscure the bottom. |
+| Reflections | 1 | 0–2 | Lower values reduce surface glare. |
+| Water particle size | 0.45 | 0–1.5 | Particles view only. Set to 0 to isolate whitewater. |
+
+## Experiments
+
+Use **Reset settings** to restore the sliders. Press **R** to replay with the current values. For a fair comparison, set the controls before replaying and compare the same part of the stream.
+
+| Question | Try it | Watch for |
+| --- | --- | --- |
+| Is white foam made entirely of large caps? | Set **New bubbles** to 0 and replay. | Fine foam still accumulates. Look for the loss of the larger clear openings. |
+| Does contact guarantee growth? | Replay with **Merge rate** at 0, then 1. Keep **New bubbles** at 1. | The first run still has small caps. Look downstream for a wider range of sizes in the second. |
+| Where do larger caps survive? | Compare **Large bubble growth** at 1 and 8. | Inspect the centre of a broad patch and a narrow strand. The support test still restricts the strand. |
+| Can a patch survive without fresh air? | Let foam build, then set **Air entrainment** to 0. Pause and toggle **Foam & bubbles** between 0 and 1. | Stopping births leaves a drifting population. Hiding it changes the picture immediately and reversibly. |
+
+## GPU implementation
+
+[Tank.step](src/basin/tank.ts) transfers liquid particle velocities to the grid, applies forces, solves pressure and transfers velocity back to the particles. The foam uses these results in a separate set of compute passes.
+
+```text
+trapAir → countWhitewater → foamLayers → foamBlur → foamPotential → moveWhitewater
+    then twice per foam step
+claimSpots → packBubbles → mergeBubbles
+```
+
+- **Time.** Foam steps at 120 Hz of simulation time. High detail runs the liquid at 240 Hz, medium and lite at 120 Hz. Blocks of 256 foam and submerged particles alternate full updates with simple drift. Full updates account for two steps of ageing.
+- **Storage.** A circular buffer holds 262,144 whitewater records of 32 bytes each, or 8 MiB. New births can overwrite older records when the head wraps. The quality-dependent `maxWhitewater` scales birth and layer calculations separately from the physical slot count.
+- **Geometry.** The layer map is a top-down approximation. Different heights can contribute to the same density cell. The cap contact pass adds a vertical separation test and retains only the largest candidate per 2 mm cell.
+- **Verification.** [The WebGPU tests](test/basin.mjs) seed pairs directly into GPU buffers, vary closing speed, separation and support, then read back the encoded radii. They check that stationary, separating and poorly supported pairs stay separate and that equal-size mergers follow the cubic volume rule.
+
+## Run locally
+
+Use Node.js 24 and a WebGPU-capable browser.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite and press **Play**. The demo starts paused.
+
+- Press Play to follow the water automatically. Click or tap the scene to take control of the camera. Replay restores the automatic camera.
+- Drag to pan, Shift-drag to orbit, and scroll to zoom toward the pointer after taking control. Right-drag to stir.
+- Press **Space** to pause or resume, **R** to replay and **T** to toggle the tap.
+- Keys 1 through 5 switch between Beauty, Clay, Particles, Wetness and Mesh. Drag the divider to compare a view with Beauty. Double-click the divider to center it.
+- Use `?detail=lite`, `?detail=medium` or `?detail=high` to select quality. Add `&solver=flip` or `&view=particles` to start with a different solver or view.
+
+## Build and test
+
+Run `npm run build` to produce the static site in `dist/` and `npm run preview` to serve it locally. Use HTTPS when hosting it outside localhost.
+
+Run `npm test` for the WebGPU regression tests. Set the `CHROME` environment variable to your Chrome or Chromium executable if it is installed outside the standard locations.
+
+## Credits
+
+By [Yong Su](https://github.com/jeantimex). Extracted from [Intertidal](https://github.com/jeantimex/Intertidal). See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+
+This project uses the same chute and basin setup as Ryan King Art’s [Realistic Blender Fluid Simulation](https://ryankingart.gumroad.com/l/fluid-sim?layout=profile).
+
+The environment uses Brown Photostudio 02 by Sergej Majboroda and Black Walnut Veneer 02 by Jenelle van Heerden, both from Poly Haven under CC0.

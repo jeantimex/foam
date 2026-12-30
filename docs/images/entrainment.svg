@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 336" width="960" height="336" role="img" aria-label="The falling stream traps air, carries bubbles down and releases them at the surface" font-family="system-ui, sans-serif" font-size="17" fill="#e6f5fa">
+  <title>The falling stream traps air, carries bubbles down and releases them at the surface</title>
+  <defs>
+    <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#145060"/><stop offset="1" stop-color="#0a283a"/></linearGradient>
+    <radialGradient id="cap" cx=".34" cy=".22" r=".8"><stop stop-color="#528a9c"/><stop offset=".64" stop-color="#123341"/><stop offset="1" stop-color="#367281"/></radialGradient>
+    <g id="bubble"><circle r="30" fill="url(#cap)" stroke="#b4fff0" stroke-width="1.6"/><path d="M-20 -11 Q-14 -23 -2 -23" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#ffc077"/></marker>
+  </defs>
+  <rect width="960" height="336" rx="16" fill="#0b1c29"/>
+  <path d="M16 138H233Q269 138 291 168Q331 203 413 138H944V287H16Z" fill="url(#sea)"/>
+  <path d="M16 138H233Q269 138 291 168Q331 203 413 138H944" fill="none" stroke="#68c7db" stroke-width="2"/>
+  <path d="M42 54H146Q265 54 348 184L293 185Q221 90 146 90H42Z" fill="#30829b"/>
+  <path d="M44 72H146Q240 72 322 185" fill="none" stroke="#8eddfa" stroke-width="4" stroke-dasharray="24 16"><animate attributeName="stroke-dashoffset" from="40" to="0" dur=".42s" repeatCount="indefinite"/></path>
+  <path d="M38 95H166" stroke="#a9bec8" stroke-width="7"/>
+  <text x="36" y="34" fill="#83eed7" font-size="19">01   Falling stream</text>
+  <text x="370" y="34" fill="#83eed7" font-size="19">02   Trapped air</text>
+  <text x="690" y="34" fill="#83eed7" font-size="19">03   Surface foam</text>
+  <text x="370" y="65" fill="#abc6d2" font-size="17">Water slows on impact</text>
+  <text x="690" y="65" fill="#abc6d2" font-size="17">A patch drifts away</text>
+  <path d="M399 79L351 148" fill="none" stroke="#ffc077" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <path d="M373 208Q507 306 581 161" fill="none" stroke="#ffc077" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <path d="M705 104H856" fill="none" stroke="#ffc077" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <text x="40" y="240" fill="#abc6d2" font-size="17">Slower water</text>
+  <text x="367" y="316" fill="#abc6d2" font-size="16">Flow carries bubbles down. Buoyancy brings them back.</text>
+  <circle r="3" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M303 154 C380 269 480 244 590 137 L810 134" dur="5s" begin="-0.00s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="4" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M309 154 C380 288 512 261 610 137 L810 134" dur="5s" begin="-0.29s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="5" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M315 154 C380 307 544 278 630 137 L810 134" dur="5s" begin="-0.59s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="6" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M321 154 C380 326 576 295 650 137 L810 134" dur="5s" begin="-0.88s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="3" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M327 154 C380 269 608 312 670 137 L810 134" dur="5s" begin="-1.18s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="4" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M303 154 C380 288 640 244 690 137 L810 134" dur="5s" begin="-1.47s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="5" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M309 154 C380 307 480 261 590 137 L810 134" dur="5s" begin="-1.76s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="6" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M315 154 C380 326 512 278 610 137 L810 134" dur="5s" begin="-2.06s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="3" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M321 154 C380 269 544 295 630 137 L810 134" dur="5s" begin="-2.35s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="4" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M327 154 C380 288 576 312 650 137 L810 134" dur="5s" begin="-2.65s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="5" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M303 154 C380 307 608 244 670 137 L810 134" dur="5s" begin="-2.94s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="6" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M309 154 C380 326 640 261 690 137 L810 134" dur="5s" begin="-3.24s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="3" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M315 154 C380 269 480 278 590 137 L810 134" dur="5s" begin="-3.53s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="4" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M321 154 C380 288 512 295 610 137 L810 134" dur="5s" begin="-3.82s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="5" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M327 154 C380 307 544 312 630 137 L810 134" dur="5s" begin="-4.12s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="6" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M303 154 C380 326 576 244 650 137 L810 134" dur="5s" begin="-4.41s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <circle r="3" fill="#123a4b" stroke="#bcf4ff" stroke-width="1.8">
+    <animateMotion path="M309 154 C380 269 608 261 670 137 L810 134" dur="5s" begin="-4.71s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" dur="5s" keyTimes="0;0.08;0.80;1" repeatCount="indefinite"/>
+  </circle>
+  <g fill="#c8fff2"><animateTransform attributeName="transform" type="translate" values="0 0;36 0;0 0" dur="9s" repeatCount="indefinite"/>
+    <circle cx="605" cy="131" r="3"/>
+    <circle cx="676" cy="136" r="4"/>
+    <circle cx="747" cy="141" r="5"/>
+    <circle cx="818" cy="134" r="6"/>
+    <circle cx="632" cy="139" r="7"/>
+    <circle cx="703" cy="132" r="3"/>
+    <circle cx="774" cy="137" r="4"/>
+    <circle cx="845" cy="142" r="5"/>
+    <circle cx="659" cy="135" r="6"/>
+    <circle cx="730" cy="140" r="7"/>
+    <circle cx="801" cy="133" r="3"/>
+    <circle cx="615" cy="138" r="4"/>
+    <circle cx="686" cy="131" r="5"/>
+    <circle cx="757" cy="136" r="6"/>
+    <circle cx="828" cy="141" r="7"/>
+    <circle cx="642" cy="134" r="3"/>
+    <circle cx="713" cy="139" r="4"/>
+    <circle cx="784" cy="132" r="5"/>
+    <circle cx="855" cy="137" r="6"/>
+    <circle cx="669" cy="142" r="7"/>
+    <circle cx="740" cy="135" r="3"/>
+    <circle cx="811" cy="140" r="4"/>
+    <circle cx="625" cy="133" r="5"/>
+    <circle cx="696" cy="138" r="6"/>
+    <circle cx="767" cy="131" r="7"/>
+    <circle cx="838" cy="136" r="3"/>
+    <circle cx="652" cy="141" r="4"/>
+    <circle cx="723" cy="134" r="5"/>
+    <circle cx="794" cy="139" r="6"/>
+    <circle cx="608" cy="132" r="7"/>
+    <circle cx="679" cy="137" r="3"/>
+    <circle cx="750" cy="142" r="4"/>
+    <circle cx="821" cy="135" r="5"/>
+    <circle cx="635" cy="140" r="6"/>
+    <circle cx="706" cy="133" r="7"/>
+    <circle cx="777" cy="138" r="3"/>
+    <circle cx="848" cy="131" r="4"/>
+    <circle cx="662" cy="136" r="5"/>
+    <circle cx="733" cy="141" r="6"/>
+    <circle cx="804" cy="134" r="7"/>
+    <circle cx="618" cy="139" r="3"/>
+    <circle cx="689" cy="132" r="4"/>
+    <circle cx="760" cy="137" r="5"/>
+    <circle cx="831" cy="142" r="6"/>
+    <circle cx="645" cy="135" r="7"/>
+    <circle cx="716" cy="140" r="3"/>
+    <circle cx="787" cy="133" r="4"/>
+    <circle cx="858" cy="138" r="5"/>
+    <circle cx="672" cy="131" r="6"/>
+    <circle cx="743" cy="136" r="7"/>
+    <circle cx="814" cy="141" r="3"/>
+    <circle cx="628" cy="134" r="4"/>
+    <circle cx="699" cy="139" r="5"/>
+    <circle cx="770" cy="132" r="6"/>
+    <circle cx="841" cy="137" r="7"/>
+    <circle cx="655" cy="142" r="3"/>
+    <circle cx="726" cy="135" r="4"/>
+    <circle cx="797" cy="140" r="5"/>
+    <circle cx="611" cy="133" r="6"/>
+    <circle cx="682" cy="138" r="7"/>
+    <circle cx="753" cy="131" r="3"/>
+    <circle cx="824" cy="136" r="4"/>
+  </g>
+</svg>

@@ -1,0 +1,227 @@
+@import '../ui/split.css';
+
+/*
+ * The page around the basin demo. The body has the class .loading until the first picture is ready, and .failed when
+ * the simulation cannot run.
+ */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #4a626d;
+  color: #f1f6f6;
+  font:
+    14px/1.4 'Segoe UI Variable Text',
+    system-ui,
+    sans-serif;
+}
+
+#view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+#view:active {
+  cursor: grabbing;
+}
+
+#split {
+  --accent: #afe1e4;
+  --on-accent: #0a2226;
+  --ease: 0.18s ease-out;
+  --glass: rgb(9 19 23 / 72%);
+}
+
+#split svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.loading #split {
+  display: none;
+}
+
+.lil-gui.lil-root {
+  --background-color: rgba(25, 35, 42, 0.94);
+  --title-background-color: #253741;
+  --widget-color: #3a4b53;
+  --number-color: #afe1e4;
+  --font-size: 12px;
+  --widget-height: 24px;
+  --name-width: 49%;
+  margin-top: max(12px, env(safe-area-inset-top));
+  border-radius: 9px;
+  overflow: hidden;
+  max-width: calc(100vw - 30px);
+  max-height: calc(100dvh - 32px);
+}
+
+.basin-views {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  padding: 12px 10px 10px;
+}
+
+.basin-views button {
+  display: grid;
+  gap: 7px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #b4c9d2;
+  font:
+    600 11px/1.2 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+
+.basin-views button::before {
+  content: '';
+  aspect-ratio: 28 / 19;
+  width: 100%;
+  border-radius: 9px;
+  background: url('./views.webp') calc(var(--i) * 25%) 0 / 500% 100%;
+  opacity: 0.72;
+}
+
+.basin-views button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  color: white;
+}
+
+.basin-views button:is(:hover, :focus-visible, [aria-pressed='true'])::before {
+  opacity: 1;
+}
+
+.basin-views button[aria-pressed='true']::before {
+  box-shadow:
+    0 0 0 2px #0d1519,
+    0 0 0 3.5px #afe1e4;
+}
+
+.lil-gui .lil-controller[hidden],
+.lil-gui [hidden] + .foam-help {
+  display: none;
+}
+
+.lil-gui .foam-help {
+  padding: 3px var(--spacing) 8px;
+  color: #b4c9d2;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+#source {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  fill: currentColor;
+  left: 20px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  color: inherit;
+  opacity: 0.8;
+  text-decoration: none;
+}
+
+#playback {
+  position: fixed;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 28px;
+  background: rgb(22 34 43 / 80%);
+  box-shadow: 0 3px 14px rgb(0 0 0 / 20%);
+}
+
+#playback button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#playback button:hover {
+  background: rgb(255 255 255 / 13%);
+}
+
+#playback button:focus-visible {
+  outline: 2px solid #afe1e4;
+}
+
+#playback svg {
+  width: 21px;
+  height: 21px;
+}
+
+.loading #playback,
+#play:not(.paused) .play,
+#play.paused .pause {
+  display: none;
+}
+
+#status {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background: radial-gradient(circle at 70% 20%, #7d95a0, #2c4049);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease-out;
+}
+
+.loading #status {
+  opacity: 1;
+}
+
+h1 {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 300;
+}
+
+#message {
+  margin: 0;
+  max-width: 420px;
+  text-align: center;
+}
+
+.track {
+  width: 180px;
+  height: 2px;
+  background: rgb(255 255 255 / 25%);
+}
+
+#bar {
+  width: 0;
+  height: 100%;
+  background: #fff;
+  transition: width 0.2s;
+}
+
+.failed .track {
+  display: none;
+}
