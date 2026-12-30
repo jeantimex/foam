@@ -199,6 +199,89 @@ body {
   }
 }
 
+#panel .choices {
+  margin: 0;
+  padding: 4px 8px 12px;
+  min-width: 0;
+  border: 0;
+}
+
+#panel .choices :is(legend, p) {
+  color: #bdced5;
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 0 5px;
+  margin: 0;
+}
+
+#panel .choices div {
+  display: flex;
+  background: #ffffff12;
+  padding: 3px;
+  border-radius: 12px;
+  margin-bottom: 6px;
+}
+
+#panel .choices button {
+  flex: 1;
+  padding: 0;
+  height: 32px;
+  line-height: 1;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: #c4d3da;
+  font:
+    600 12px system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+
+#panel .choices button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+#panel .choices button:enabled:hover {
+  background: #ffffff15;
+}
+
+#panel .choices button[aria-pressed='true'] {
+  color: white;
+  background: #60727c;
+  box-shadow: 0 1px 4px #0004;
+}
+
+#panel .choices button:focus-visible {
+  outline: 2px solid #afe1e4;
+}
+
+#quality-notice:not([hidden]) {
+  position: fixed;
+  bottom: calc(82px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(380px, calc(100vw - 36px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 12px 6px 12px 16px;
+  border-radius: 16px;
+  background: rgb(13 21 25 / 86%);
+  font-size: 13px;
+  box-shadow: 0 4px 18px #0003;
+}
+
+#quality-close {
+  flex: 0 0 42px;
+  height: 42px;
+  font-size: 24px;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
 .basin-views {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

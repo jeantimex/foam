@@ -15,7 +15,7 @@ import { filmView, type View } from './film';
 import { connectPointer } from './navigation';
 import { basinPanel } from './panel';
 import { FIELD_OF_VIEW, Picture } from './picture';
-import { Tank, TANK_QUALITY, type TankQualityName } from './tank';
+import { supportsDetail, Tank, TANK_QUALITY, type TankQualityName } from './tank';
 
 const LIMITS: Limits = { yaw: [-Infinity, Infinity], pitch: [0.06, 1.5], distance: [0.18, 9] };
 /** Steps that may be made up for in one frame. A slower computer shows slow motion instead. */
@@ -48,12 +48,22 @@ const canvas = element<HTMLCanvasElement>('view');
 const play = element<HTMLButtonElement>('play');
 const divider = element('split');
 const query = new URLSearchParams(location.search);
-const isPhone = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+const hints = (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData;
+const isPhone =
+  query.get('device') === 'phone' ||
+  hints?.mobile === true ||
+  /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const resolutions = [0, 50, 75, 100];
 
-/** The level of detail from the address (?detail=), or a suitable one. */
-function chooseQuality(): TankQualityName {
-  const asked = query.get('detail');
-  return asked && asked in TANK_QUALITY ? (asked as TankQualityName) : isPhone ? 'lite' : 'high';
+function remember(key: string, value: string): void {
+  const url = new URL(location.href);
+  if (value) {
+    url.searchParams.set(key, value);
+  } else {
+    url.searchParams.delete(key);
+  }
+  history.replaceState(null, '', url);
 }
 
 class App {
@@ -64,6 +74,7 @@ class App {
   /** The visitor's camera. Until there is one, the film runs. */
   camera?: Camera;
   private effort = 0;
+  resolution = resolutions.find((n) => String(n) === query.get('resolution')) ?? 0;
   private tries = 0;
   private pending = 0;
   private lastTime = 0;
@@ -78,8 +89,21 @@ class App {
     readonly picture: Picture,
   ) {
     this.countParticles = particleCounter(gpu.device, tank);
-    const density = Math.min(devicePixelRatio, 2);
-    this.setEffort(canvas.clientWidth * canvas.clientHeight * density ** 2 > LARGE_PICTURE ? 1 : 0);
+    this.resetEffort();
+  }
+
+  private resetEffort(): void {
+    this.tries = 0;
+    const pixels = canvas.clientWidth * canvas.clientHeight * Math.min(devicePixelRatio, 2) ** 2;
+    const desktop = pixels > LARGE_PICTURE ? 1 : 0;
+    this.setEffort(isPhone ? (this.resolution ? 2 : 5) : desktop);
+    this.requestDraw();
+  }
+
+  setResolution(percent: number): void {
+    this.resolution = percent;
+    remember('resolution', percent ? String(percent) : '');
+    this.resetEffort();
   }
 
   private setEffort(effort: number): void {
@@ -149,7 +173,7 @@ class App {
   }
 
   private draw(waterMoved: boolean): void {
-    const scale = EFFORTS[this.effort]!.scale * Math.min(devicePixelRatio, 2);
+    const scale = (this.resolution / 100 || EFFORTS[this.effort]!.scale) * Math.min(devicePixelRatio, 2);
     const [width, height] = [canvas.clientWidth, canvas.clientHeight].map((n) => Math.max(1, Math.round(n * scale)));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width!;
@@ -169,7 +193,7 @@ class App {
     }
     this.frameTime += (interval - this.frameTime) * 0.05;
     this.framesAtEffort++;
-    const fastest = isPhone ? EFFORTS.length - 1 : 4;
+    const fastest = this.resolution ? 2 : isPhone ? EFFORTS.length - 1 : 4;
     const next = EFFORTS[Math.min(this.effort + 1, fastest)]!;
     const limit = next.scale < EFFORTS[this.effort]!.scale && !isPhone ? TOO_SLOW_FRAME : SLOW_FRAME;
     if (this.frameTime > limit && this.framesAtEffort > 90 && this.effort < fastest) {
@@ -193,7 +217,9 @@ class App {
     }
     const interval = now - this.lastTime;
     this.lastTime = now;
-    this.adapt(interval);
+    if (!this.paused) {
+      this.adapt(interval);
+    }
 
     const { dt } = this.tank.quality;
     let steps = 0;
@@ -227,21 +253,40 @@ async function start(): Promise<void> {
     };
     void gpu.device.lost.then(({ message: reason }) => fail(new Error(`The graphics device was lost. ${reason}`)));
     const solver = query.get('solver');
-    const tank = Tank.create(
-      gpu,
-      TANK_QUALITY[chooseQuality()],
-      solver === 'flip' || solver === 'pic' ? solver : 'apic',
-    );
+    const levels = Object.keys(TANK_QUALITY) as TankQualityName[];
+    const supported = levels.filter((name) => supportsDetail(name, gpu.device.limits));
+    const requestedDetail = query.get('detail')?.toLowerCase();
+    const preferred = levels.find((name) => name === requestedDetail) ?? (isPhone ? 'lite' : 'high');
+    const detail = supported.includes(preferred) ? preferred : supported.at(-1);
+    if (!detail) {
+      throw new Error('This GPU cannot allocate the water grid. Try a device with larger WebGPU buffers.');
+    }
+    const tank = Tank.create(gpu, TANK_QUALITY[detail], solver === 'flip' || solver === 'pic' ? solver : 'apic');
     const picture = await Picture.create(gpu, tank, canvas);
     const app = new App(gpu, await tank, picture);
     Object.assign(window, { app }); // for the console and for tests
 
     connectPointer(canvas, app);
+    addEventListener('resize', () => app.requestDraw());
     connectSplit(divider, picture, () => app.requestDraw());
     const selectView = basinPanel(
       app.tank,
       () => app.updateSettings(),
       (index) => app.setView(index),
+      {
+        detail,
+        supported,
+        resolutions,
+        resolution: app.resolution,
+        setResolution: (percent) => app.setResolution(percent),
+        setSolver: (method) => remember('solver', method),
+        setDetail: (name) => {
+          const url = new URL(location.href);
+          url.searchParams.set('detail', name);
+          url.searchParams.set('view', MODES[picture.mode]!.toLowerCase());
+          location.replace(url);
+        },
+      },
     );
     const requested = query.get('view')?.toLowerCase();
     selectView(
@@ -283,6 +328,23 @@ async function start(): Promise<void> {
     app.setPaused(true);
     app.ready = true;
     document.body.classList.remove('loading');
+    if (isPhone || preferred !== detail) {
+      const notice = element('quality-notice');
+      const name = detail[0]!.toUpperCase() + detail.slice(1);
+      element('quality-message').textContent =
+        preferred !== detail
+          ? `Using ${name} detail because the requested grid exceeds this GPU’s buffer limit.`
+          : detail === 'lite'
+            ? 'Lite mode uses fewer particles for smoother playback on mobile. Tap the gear to adjust detail and resolution.'
+            : `${name} detail may be slow on mobile. Tap the gear and choose Lite for smoother playback.`;
+      notice.hidden = false;
+      const dismiss = () => {
+        notice.hidden = true;
+      };
+      element('quality-close').addEventListener('click', dismiss);
+      element('panel').addEventListener('click', dismiss, { once: true });
+      window.setTimeout(dismiss, 9000);
+    }
     requestAnimationFrame(app.frame);
   } catch (error) {
     fail(error);

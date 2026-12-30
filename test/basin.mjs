@@ -220,6 +220,41 @@ try {
   assert.ok(counts.disabled === 0 && counts.boosted > counts.normal && counts.normal > 0);
   assert.ok(counts.largeBoosted > 2 * counts.large && counts.large > 0);
   assert.equal(counts.largeStill + counts.largeThin, 0);
+  // Use a mobile user agent without an explicit detail override.
+  await page.setUserAgent('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile');
+  await page.setViewport({ width: 390, height: 810, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.goto(new URL('/', page.url()).href);
+  await page.waitForFunction(() => window.app?.ready);
+  assert.equal(await page.$eval('#quality-notice', (notice) => notice.hidden), false);
+  await page.click('#quality-close');
+  assert.equal(await page.$eval('#quality-notice', (notice) => notice.hidden), true);
+  await page.click(gear);
+  await page.waitForSelector('#panel:not(.lil-closed):not(.lil-transition) .choices button', { visible: true });
+  const activeChoices = () =>
+    page.$$eval('.choices [aria-pressed="true"]', (buttons) => buttons.map((button) => button.textContent));
+  assert.deepEqual(await activeChoices(), ['APIC', 'Lite', 'Auto']);
+  await page.evaluate(() => app.advance(0.1));
+  const pausedAt = await page.evaluate(() => app.tank.time);
+  const choose = (name) => page.click(`.choices button::-p-text(${name})`);
+  for (const percent of [50, 100, 75]) {
+    await choose(percent + '%');
+    await page.waitForFunction(
+      (width) => document.querySelector('canvas').width === width,
+      {},
+      Math.round((780 * percent) / 100),
+    );
+    assert.equal(await page.evaluate(() => app.tank.time), pausedAt);
+  }
+  await choose('FLIP');
+  await page.keyboard.press('2');
+  await Promise.all([page.waitForNavigation(), choose('Low')]);
+  await page.waitForFunction(() => window.app?.ready);
+  assert.deepEqual(await activeChoices(), ['FLIP', 'Low', '75%']);
+  assert.deepEqual(await page.evaluate(() => [app.tank.quality.dx, app.picture.mode, app.tank.water.solver]), [
+    0.019,
+    1,
+    'flip',
+  ]);
   assert.deepEqual(session.errors, []);
 } finally {
   await session.close();

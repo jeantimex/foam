@@ -1,6 +1,57 @@
 import GUI from 'lil-gui';
 import { MODES } from '../ui/views';
-import type { Tank } from './tank';
+import { TANK_QUALITY, type Tank, type TankQualityName, type TransferMethod } from './tank';
+
+interface QualityControls {
+  detail: TankQualityName;
+  supported: TankQualityName[];
+  resolutions: number[];
+  resolution: number;
+  setResolution(percent: number): void;
+  setDetail(name: TankQualityName): void;
+  setSolver(method: TransferMethod): void;
+}
+
+function choices<T extends string | number>(
+  parent: HTMLElement,
+  title: string,
+  options: readonly T[],
+  selected: T,
+  label: (option: T) => string,
+  help: string,
+  change: (option: T) => void,
+  supported: readonly T[] = options,
+) {
+  const field = document.createElement('fieldset');
+  field.className = 'choices';
+  const legend = document.createElement('legend');
+  legend.textContent = title;
+  const row = document.createElement('div');
+  const tip = document.createElement('p');
+  tip.textContent = help;
+  field.append(legend, row, tip);
+  parent.append(field);
+  for (const option of options) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label(option);
+    button.setAttribute('aria-pressed', String(option === selected));
+    button.disabled = !supported.includes(option);
+    if (button.disabled) {
+      button.title = 'Exceeds the storage buffer limit of this GPU';
+    }
+    button.onclick = () => {
+      if (button.getAttribute('aria-pressed') === 'true') {
+        return;
+      }
+      for (const item of row.children) {
+        item.setAttribute('aria-pressed', String(item === button));
+      }
+      change(option);
+    };
+    row.append(button);
+  }
+}
 
 const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | 'reset', string> = {
   particleSize:
@@ -44,7 +95,12 @@ const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | 'reset', s
 };
 
 /** Shading can be compared on a paused frame. Growth needs moving water. */
-export function basinPanel({ water, foam }: Tank, update: () => void, onView: (index: number) => void) {
+export function basinPanel(
+  { water, foam }: Tank,
+  update: () => void,
+  onView: (index: number) => void,
+  quality: QualityControls,
+) {
   const gui = new GUI({ title: 'WebGPU Foam', width: 300 });
   gui.domElement.id = 'panel';
   gui.$title.setAttribute('aria-label', 'WebGPU Foam settings');
@@ -76,18 +132,49 @@ export function basinPanel({ water, foam }: Tank, update: () => void, onView: (i
     onView(index);
   }
   const size = gui.add(water, 'particleSize', 0, 1.5, 0.01).name('Water particle size');
+  choices(
+    gui.$children,
+    'Solver',
+    ['pic', 'apic', 'flip'] as const,
+    water.solver,
+    (s) => s.toUpperCase(),
+    descriptions.solver,
+    (method) => {
+      water.solver = method;
+      syncSolver();
+      quality.setSolver(method);
+      update();
+    },
+  );
+  choices(
+    gui.$children,
+    'Detail',
+    Object.keys(TANK_QUALITY) as TankQualityName[],
+    quality.detail,
+    (name) => name[0]!.toUpperCase() + name.slice(1),
+    'Higher detail adds particles and uses more GPU memory. Changing detail reloads the demo.',
+    quality.setDetail,
+    quality.supported,
+  );
+  choices(
+    gui.$children,
+    'Resolution',
+    quality.resolutions,
+    quality.resolution,
+    (value) => (value ? value + '%' : 'Auto'),
+    'Auto adjusts sharpness for smoother playback. Fixed sizes keep the same simulation.',
+    quality.setResolution,
+  );
   const liquid = gui.addFolder('Water').close();
   liquid.addColor(water, 'waterColor').name('Water color');
   liquid.add(water, 'transparency', 0, 1, 0.01).name('Transparency');
   liquid.add(water, 'reflections', 0, 2, 0.01).name('Reflections');
-  const solver = liquid.add(water, 'solver', { PIC: 'pic', APIC: 'apic', FLIP: 'flip' }).name('Solver');
   const affine = liquid.add(water, 'apic', 0, 1, 0.01).name('APIC strength');
   const damping = liquid.add(water, 'flipDamping', 0, 60, 1).name('FLIP damping');
   const syncSolver = () => {
     affine.enable(water.solver === 'apic');
     damping.enable(water.solver === 'flip');
   };
-  solver.onChange(syncSolver);
   syncSolver();
   liquid.add(water, 'pressureSteps', 10, 60, 1).name('Pressure iterations');
   liquid.add(water, 'wallDrag', 0, 8, 0.1).name('Wall drag');

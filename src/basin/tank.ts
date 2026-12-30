@@ -34,12 +34,29 @@ export interface TankQuality {
 
 export const TANK_QUALITY = {
   lite: { dx: 0.022, dt: 1 / 120, sweeps: 20, smoothing: 1, whitewater: 0.4e6 },
+  low: { dx: 0.019, dt: 1 / 120, sweeps: 25, smoothing: 1, whitewater: 0.48e6 },
   medium: { dx: 0.0165, dt: 1 / 120, sweeps: 30, smoothing: 2, whitewater: 0.55e6 },
   high: { dx: 0.0125, dt: 1 / 240, sweeps: 36, smoothing: 4, whitewater: 0.55e6 },
+  ultra: { dx: 0.0115, dt: 1 / 240, sweeps: 42, smoothing: 4, whitewater: 0.65e6 },
 } satisfies Record<string, TankQuality>;
 /** How particles take their velocity from the grid, see transfer.wgsl. */
 export type TransferMethod = 'pic' | 'apic' | 'flip';
 export type TankQualityName = keyof typeof TANK_QUALITY;
+
+function gridSizeFor(dx: number): Vec3 {
+  return TANK_SIZE.map((length) => Math.ceil(length / dx - 1e-3)) as Vec3;
+}
+
+function surfaceSizeFor(grid: Vec3): Vec3 {
+  // Align texture copy rows to 256 bytes at two bytes per voxel.
+  return [Math.ceil(grid[0] / 64) * 128, grid[1] * 2, grid[2] * 2];
+}
+
+/** The surface density buffer is the largest storage binding at every preset. */
+export function supportsDetail(name: TankQualityName, limits: GPUSupportedLimits): boolean {
+  const surface = surfaceSizeFor(gridSizeFor(TANK_QUALITY[name].dx));
+  return count(surface) * 4 <= Math.min(limits.maxBufferSize, limits.maxStorageBufferBindingSize);
+}
 
 /** Opening of the tap: its middle in the scene, its radius in metres, and the speed of the water in m/s. */
 const TAP_CENTER: Vec3 = [-2.085, -0.024, 1.6];
@@ -250,9 +267,8 @@ export class Tank {
     this.water.solver = method;
     this.water.pressureSteps = quality.sweeps;
     const { dx, dt } = quality;
-    this.gridSize = TANK_SIZE.map((length) => Math.ceil(length / dx - 1e-3)) as Vec3;
-    this.surfaceSize = this.gridSize.map((n) => n * 2) as Vec3;
-    this.surfaceSize[0] = Math.ceil(this.surfaceSize[0] / 128) * 128;
+    this.gridSize = gridSizeFor(dx);
+    this.surfaceSize = surfaceSizeFor(this.gridSize);
     this.maxParticles = Math.ceil(((ROOM_LITRES / 1000 / dx ** 3) * PER_CELL) / PARTICLE_ROW) * PARTICLE_ROW;
     this.maxWhitewater = Math.ceil(quality.whitewater / PARTICLE_ROW) * PARTICLE_ROW;
     this.volumeSize = this.gridSize.map((n) => Math.ceil(n / 2)) as Vec3;

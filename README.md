@@ -252,7 +252,7 @@ The water solver changes the velocity and fill fields sampled by the foam shader
 | Solver | APIC | PIC, APIC, FLIP | PIC damps motion. APIC preserves local rotation. FLIP carries more fine-scale motion forward. |
 | APIC strength | 1 | 0–1 | Reduces the affine contribution toward PIC as it approaches zero. |
 | FLIP damping | 18 | 0–60 | Mixes in more PIC damping as the value rises. |
-| Pressure iterations | 20 / 30 / 36 | 10–60 | Defaults for lite / medium / high. Extra pressure sweeps reduce volume drift at greater GPU cost. |
+| Pressure iterations | 20 / 25 / 30 / 36 / 42 | 10–60 | Defaults for lite / low / medium / high / ultra. Extra pressure sweeps reduce volume drift at greater GPU cost. |
 | Wall drag | 2.5 | 0–8 | Slows water running along the steel, changing the speed at impact. |
 | Water film drag | 10 | 0–30 | Slows thin sheets draining over steel. |
 | Water color | White | RGB | Tints deeper water more strongly. |
@@ -281,7 +281,7 @@ trapAir → countWhitewater → foamLayers → foamBlur → foamPotential → mo
 claimSpots → packBubbles → mergeBubbles
 ```
 
-- **Time.** Foam steps at 120 Hz of simulation time. High detail runs the liquid at 240 Hz, medium and lite at 120 Hz. Blocks of 256 foam and submerged particles alternate full updates with simple drift. Full updates account for two steps of ageing.
+- **Time.** Foam steps at 120 Hz of simulation time. High and ultra run the liquid at 240 Hz. Lite, low and medium run it at 120 Hz. Blocks of 256 foam and submerged particles alternate full updates with simple drift. Full updates account for two steps of ageing.
 - **Storage.** A circular buffer holds 262,144 whitewater records of 32 bytes each, or 8 MiB. New births can overwrite older records when the head wraps. The quality-dependent `maxWhitewater` scales birth and layer calculations separately from the physical slot count.
 - **Geometry.** The layer map is a top-down approximation. Different heights can contribute to the same density cell. The cap contact pass adds a vertical separation test and retains only the largest candidate per 2 mm cell.
 - **Live counts.** [The particle counter](src/basin/census.ts) reads just 12 bytes from the GPU per sample. It subtracts free slots from water capacity and reads the foam and spray instance counts from the draw arguments. The foam total includes submerged bubbles. The tiny pores in the comparison above are shader detail, so changing **Foam around bubbles** leaves the count unchanged.
@@ -303,7 +303,7 @@ Open the local URL printed by Vite and press **Play**. The demo starts paused.
 - Drag to pan, Shift-drag to orbit, and scroll to zoom toward the pointer after taking control. Right-drag to stir.
 - Press **Space** to pause or resume, **R** to replay and **T** to toggle the tap.
 - Keys 1 through 5 switch between Beauty, Clay, Particles, Wetness and Mesh. Drag the divider to compare a view with Beauty. Double-click the divider to center it.
-- Use `?detail=lite`, `?detail=medium` or `?detail=high` to select quality. Add `&solver=flip` or `&view=particles` to start with a different solver or view.
+- Choose **Detail** to change the simulation grid and reload. **Resolution** changes rendering sharpness while keeping the same particles. Use `?detail=high` for the quality shown in the screenshots. Add `&solver=flip` or `&view=particles` to start with a different solver or view.
 
 ## Build and test
 
