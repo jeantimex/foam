@@ -1,6 +1,6 @@
 # Foam
 
-**[Open the live demo](https://jeantimex.github.io/foam/) · [Follow a bubble](#how-foam-forms) · [Tune the simulation](#parameter-guide) · [Run locally](#run-locally)**
+**[Open the live demo](https://jeantimex.github.io/foam/) · [View on GitHub](https://github.com/jeantimex/foam) · [Follow a bubble](#how-foam-forms) · [Tune the simulation](#parameter-guide) · [Run locally](#run-locally)**
 
 Foam is a real-time WebGPU simulation of the bubbles that form when a stream hits a pool. Watch the point of impact, then follow the white streaks downstream. The water turns white almost immediately. The larger, clear bubbles often appear later, away from the strongest part of the jet.
 
