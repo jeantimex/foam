@@ -4,7 +4,7 @@
 
 Foam is a real-time WebGPU simulation of the bubbles that form when a stream hits a pool. Watch the point of impact, then follow the white streaks downstream. The water turns white almost immediately. The larger, clear bubbles often appear later, away from the strongest part of the jet.
 
-[![Branching ribbons of foam and clusters of clear bubbles drifting across the steel basin](docs/images/hero.png)](https://jeantimex.github.io/foam/)
+[![A stream falls into the steel basin beside a ribbon of foam, with live particle counts in the upper right](docs/images/hero.png)](https://jeantimex.github.io/foam/)
 
 ## The idea
 
@@ -27,7 +27,7 @@ These three crops show the same moment, ten seconds into the high-detail simulat
 | ![Water surface with foam coverage disabled](docs/images/water.jpg) | ![Dense mint surface particles, pale submerged bubbles and orange spray](docs/images/particles.jpg) | ![The same curved band shaded as a white film with clear caps](docs/images/foam.jpg) |
 | Beauty with **Foam & bubbles** at 0 | Particles with **Water particle size** at 0 | Beauty with **Foam & bubbles** at 1 |
 
-Press **Play**, wait for the white band, then press **Space**. In **WebGPU Foam**, try the settings above without advancing time. Press **3** and drag the divider to compare Particles with Beauty. Mint dots are surface foam, pale blue dots are submerged bubbles and orange dots are spray. The dots show simulation records. The final image also contains fine detail added during shading.
+Press **Play**, wait for the white band, then press **Space**. Click the gear in the upper left to open **WebGPU Foam**. Try the settings above without advancing time. Press **3** and drag the divider to compare Particles with Beauty. Mint dots are surface foam, pale blue dots are submerged bubbles and orange dots are spray. The dots show simulation records. The final image also contains fine detail added during shading.
 
 ## How foam forms
 
@@ -107,6 +107,8 @@ Positive overlap makes the pair push apart. The smaller cap moves farther becaus
 
 **Support.** A dense line can be only one bubble wide. The shader looks 12 mm away in four directions and uses the thinnest of those samples. A smooth ramp from 0.10 to 0.44 layers turns it into a support value from zero to one. The local radius limit interpolates from the seed radius to **8.5 mm** using support squared. A cap that drifts onto a narrow strand gradually shrinks toward that limit.
 
+**Why the edges stay fine.** Imagine two caps with the same 1.2 mm seed radius and the same density at their centres. At the edge of a patch, the weakest of the four samples might be just 0.10 layers. That leaves the radius limit at 1.2 mm. Halfway through the ramp, at 0.27 layers, support is 0.5 and the limit is only 3.03 mm. Deep in the patch it can reach 8.5 mm. These are ceilings. Even in the densest foam, a pair drifting side by side has no closing speed and cannot merge.
+
 **Merging.** The pair must actually be closing along the line between their centres. The squeeze factor rises from zero at 4 mm/s to one at 45 mm/s. Support must exceed 0.35 and each candidate must be below 95% of its local limit. This 0.35 is a dimensionless support test, separate from the adjustable seed density.
 
 ```text
@@ -126,11 +128,35 @@ Two 2 mm caps produce a radius of about **2.52 mm** before rounding. A result ab
 
 **Bursting.** Fast, disordered flow and sparse surrounding foam raise the chance that a cap loses its radius. The white speck can survive, move elsewhere and seed another cap. This makes a churning impact zone and a quiet patch look different even at similar particle densities.
 
+#### How much does closing speed matter?
+
+[The WebGPU regression test](test/basin.mjs) places 256 isolated pairs of equal caps 2.3 mm apart, runs one packing and merging pass, then reads back the radii. Here is one run. Speed is per cap, so the two approaching caps close the gap at twice the listed speed.
+
+| Motion | Foam layers | Pairs merged out of 256 |
+| --- | ---: | ---: |
+| Stationary | 1 | 0 |
+| Approaching at 6 cm/s each | 1 | 49 |
+| Approaching at 24 cm/s each | 1 | 148 |
+| Separating at 24 cm/s each | 1 | 0 |
+| Approaching at 24 cm/s each | 0.05 | 0 |
+
+The last two rows isolate the two checks that keep large bubbles local. Reversing the motion removes the squeeze. Keeping the speed but thinning the foam removes the support. The test checks these relationships because the exact merge counts depend on sampling.
+
 ### 5. What makes the film white and the caps clear?
 
-[Picture.draw](src/basin/picture.ts) first finds the front surface of the water. [specks.wgsl](src/shaders/basin/specks.wgsl) draws soft particle footprints, fine rims and a cushion of foam around larger bubbles. [pits.wgsl](src/shaders/basin/pits.wgsl) draws the clear domes into a separate texture containing their normals and rim radii.
+Look at the two neighbouring bubbles just left of centre. Both images use the same paused frame. Only **Foam appearance** → **Foam around bubbles** changes.
 
-[basinfoam.wgsl](src/shaders/basin/basinfoam.wgsl) uses the same layer map that holds the patch together to shade its white film. The clear centres show more of the darker water below. Highlights and a lower rim make their curvature visible. Underwater, [milk.wgsl](src/shaders/basin/milk.wgsl) uses the volume of submerged bubbles to give the water a cloudy appearance.
+| 0 · Without the extra film | 1 · Default |
+| --- | --- |
+| ![Two clear caps with a dark gap between them](docs/images/backing-off.jpg) | ![The same two caps joined by a fine white bridge around their bases](docs/images/backing-on.jpg) |
+
+Packing keeps the caps apart. At close range that spacing can leave a large bubble looking isolated. The renderer fills the gap in three steps.
+
+1. **Build the film.** [Picture.draw](src/basin/picture.ts) finds the front surface of the water. [specks.wgsl](src/shaders/basin/specks.wgsl) draws soft footprints for the fine foam and adds a white layer around each cap's base. Its strength ramps up with radius, reaching full strength at 3.6 mm. It fades toward the clear centre and out into the surrounding foam.
+2. **Break up the white edge.** Within that layer, the shader scatters tiny pores in 1.25 mm cells anchored to the moving cap. Each pore has a bright rim and a softer centre. The pattern fades as the cells shrink from 3.5 pixels to one pixel on screen. Zooming out blends the pores into the film without leaving a field of dark dots.
+3. **Light the dome.** [pits.wgsl](src/shaders/basin/pits.wgsl) intersects the viewing ray with a partly submerged sphere and stores its normal and rim radius. [basinfoam.wgsl](src/shaders/basin/basinfoam.wgsl) uses the projected upper silhouette to place a tapered highlight. A dimmer lower rim blends into the white layer. Try lowering **Upper highlight** while paused to see the shape of the film beneath it.
+
+The broad patches still follow the simulated layer map. Underwater, [milk.wgsl](src/shaders/basin/milk.wgsl) uses the volume of submerged bubbles to give the water a cloudy appearance.
 
 This is a particle model with an approximate film and a probabilistic rule for rupture. The renderer adds detail below the particle scale. The solver does not resolve the thickness of each liquid wall or track the gas pressure inside each bubble.
 
@@ -148,7 +174,7 @@ With the frame still paused, adjust **Large bubble height**. Watch the shading c
 
 ![Beauty on the left and Particles on the right, with dense bands of mint foam particles floating above blue water particles](docs/images/beauty-particles.png)
 
-Press **3** and follow the narrow band of foam across the divider. In Beauty, a white film connects the clear bubbles. In Particles, the same band contains hundreds of mint dots. Each dot represents a surface particle, including those carrying no visible cap.
+Press **3** and follow the patch of foam across the divider. In Beauty, a white film connects the clear bubbles. In Particles, the same band contains hundreds of mint dots. Each dot represents a surface particle, including those carrying no visible cap.
 
 [The particle shader](src/shaders/basin/grains.wgsl) draws blue dots for liquid water, mint for surface foam, pale blue for submerged bubbles and orange for spray. The displayed dot size comes from the grid spacing and view settings. It tells you little about the radius of a clear cap.
 
@@ -167,7 +193,7 @@ Both wireframes are drawn per pixel for inspection. The simulation stores the wa
 
 ## Parameter guide
 
-Open **WebGPU Foam**. The names below match [panel.ts](src/basin/panel.ts). [Tank.updateSettings](src/basin/tank.ts) supplies the defaults and converts the units for the [shader controls](src/shaders/basin/foamcontrols.wgsl). Change formation, lifetime and growth during playback. Pause to compare appearance on identical particles.
+Click the gear in the upper left to open **WebGPU Foam**. The names below match [panel.ts](src/basin/panel.ts). [Tank.updateSettings](src/basin/tank.ts) supplies the defaults and converts the units for the [shader controls](src/shaders/basin/foamcontrols.wgsl). Change formation, lifetime and growth during playback. Pause to compare appearance on identical particles.
 
 ### Foam formation
 
@@ -258,6 +284,7 @@ claimSpots → packBubbles → mergeBubbles
 - **Time.** Foam steps at 120 Hz of simulation time. High detail runs the liquid at 240 Hz, medium and lite at 120 Hz. Blocks of 256 foam and submerged particles alternate full updates with simple drift. Full updates account for two steps of ageing.
 - **Storage.** A circular buffer holds 262,144 whitewater records of 32 bytes each, or 8 MiB. New births can overwrite older records when the head wraps. The quality-dependent `maxWhitewater` scales birth and layer calculations separately from the physical slot count.
 - **Geometry.** The layer map is a top-down approximation. Different heights can contribute to the same density cell. The cap contact pass adds a vertical separation test and retains only the largest candidate per 2 mm cell.
+- **Live counts.** [The particle counter](src/basin/census.ts) reads just 12 bytes from the GPU per sample. It subtracts free slots from water capacity and reads the foam and spray instance counts from the draw arguments. The foam total includes submerged bubbles. The tiny pores in the comparison above are shader detail, so changing **Foam around bubbles** leaves the count unchanged.
 - **Verification.** [The WebGPU tests](test/basin.mjs) seed pairs directly into GPU buffers, vary closing speed, separation and support, then read back the encoded radii. They check that stationary, separating and poorly supported pairs stay separate and that equal-size mergers follow the cubic volume rule.
 
 ## Run locally
