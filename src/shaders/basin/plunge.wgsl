@@ -25,14 +25,6 @@
 /// Births per second and litre of water in a hard plunge, with a pool of 1.4 million. In a larger pool each particle
 /// stands for less foam.
 const BIRTH_RATE = 170000.0;
-/// Share of that for water that only tumbles.
-const TUMBLING_SHARE = 0.03;
-/// How much faster than the water ahead a stream must be to drag air in, and for the most of it, in m/s.
-const PLUNGE = vec2f(0.45, 1.7);
-/// Tumbling in 1/s at which air starts to get in, and at which the most does.
-const TUMBLING = vec2f(38.0, 120.0);
-/// Speed of the water in m/s, likewise. Slow water folds without trapping anything.
-const SPEED = vec2f(0.5, 1.6);
 /// Mean and longest life of foam, in seconds at a foam lifetime of 1. A bubble does not grow old: at any time it is as likely
 /// to burst as at any other.
 const MEAN_LIFE = 2.2;
@@ -95,7 +87,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let spin = vec3f(motion.vxDyz.x - motion.vyDxy.x, motion.vxDyz.y - motion.vzDx, motion.vyDz - motion.vzDyz.x);
   let tumbling = max(length(spin), 3.5 * length(squeeze)) * sqrt(params.dx / 0.012);
   let speed = length(motion.velocity);
-  let tumbles = smooth_ramp(TUMBLING.x, TUMBLING.y, tumbling) * smooth_ramp(SPEED.x, SPEED.y, speed);
 
   // Compare with the water ahead.
   let way = motion.velocity / max(speed, 1e-3);
@@ -104,8 +95,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // Shallow water, as in the chute, has no room for air to be dragged into.
   let deep = smooth_ramp(0.3, 0.8, fill_at(position + way * 6.0 * params.dx));
   let waterAhead = fill_at(ahead);
-  let plunges = smooth_ramp(PLUNGE.x, PLUNGE.y, slower) * smooth_ramp(0.5, 0.8, waterAhead) * mix(0.03, 1.0, deep);
-  var trapped = max(plunges, controls.tumbleRate * TUMBLING_SHARE * tumbles * mix(0.3, 1.0, deep));
+  var trapped = air_trapped(bubble_rules(), slower, waterAhead, deep, tumbling, speed, controls.tumbleRate);
   if (faucet) {
     // Bubbles carried in the stream are released as the jet enters the pool.
     // A clear jet still entrains air when it slows down hard enough.
@@ -119,15 +109,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
   }
 
-  // A wave can run ahead of the stirrer and break against slower water.
-  // Measure convergence over the sample distance so grid detail doesn't set the threshold.
   if (params.push.w > 0.001) {
-    // Waves can break 20–40 cm away, independent of the stirrer's radius.
-    let offset = position - params.pointer.xyz;
-    let reach = 1.0 - smoothstep(0.2 * 0.2, 0.4 * 0.4, dot(offset, offset));
-    let convergence = smoothstep(2.0, 8.0, slower / (2.5 * params.dx)) * smoothstep(0.32, 0.72, waterAhead);
-    let breaking = smoothstep(0.20, 0.65, speed) * smoothstep(5.0, 22.0, tumbling);
-    trapped = max(trapped, 1.6 * controls.stirFoam * reach * convergence * breaking);
+    let stirred = air_stirred(position - params.pointer.xyz, slower, 2.5 * params.dx, waterAhead, tumbling, speed);
+    trapped = max(trapped, 1.6 * controls.stirFoam * stirred);
   }
 
   let litres = params.dx * params.dx * params.dx * 1000.0 / PARTICLES_PER_CELL;

@@ -4,12 +4,14 @@
  * the space bar pauses.
  */
 
-import GUI from 'lil-gui';
 import { Gpu } from '../core/gpu';
 import { clamp } from '../core/math';
 import { sampler, showCounts } from '../basin/census';
-import { choices } from '../basin/panel';
+import { scenePanel, type Missing } from '../basin/panel';
 import { Camera, type Vec3 } from '../render/camera';
+import { connectSplit } from '../ui/split';
+import { MODES } from '../ui/views';
+import pictures from './views.webp';
 import { GLASS_FOV, GlassPicture } from './picture';
 import { Pour, POUR_QUALITY, type PourQualityName } from './pour';
 
@@ -36,8 +38,11 @@ const MAX_STEPS = 6;
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = element<HTMLCanvasElement>('view');
 const play = element<HTMLButtonElement>('play');
+const divider = element('split');
 const query = new URLSearchParams(location.search);
 const isPhone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+/** The views that make sense here. */
+const VIEWS = MODES.slice(0, 3);
 /** Size of the picture relative to the screen, in percent. Only the visitor changes it, never the load of the GPU. */
 const resolutions = [50, 75, 100];
 
@@ -48,8 +53,6 @@ class App {
     { yaw: [-Infinity, Infinity], pitch: [0.03, 1.35], distance: [1.6, 14] },
   );
   resolution = resolutions.find((n) => String(n) === query.get('resolution')) ?? (isPhone ? 50 : 100);
-  /** Multiplies the simulated time per second. */
-  readonly pace = { speed: 1 };
   private paused = false;
   private redraw = true;
   private pending = 0;
@@ -77,6 +80,13 @@ class App {
 
   togglePause(): void {
     this.setPaused(!this.paused);
+  }
+
+  setView(index: number): void {
+    this.picture.mode = index;
+    divider.hidden = index === 0;
+    element('split-name').textContent = VIEWS[index]!;
+    this.redraw = true;
   }
 
   requestDraw(): void {
@@ -120,7 +130,7 @@ class App {
     const { dt } = this.pour.quality;
     let steps = 0;
     if (!this.paused) {
-      this.pending += Math.min(interval / 1000, 0.1) * this.pace.speed;
+      this.pending += Math.min(interval / 1000, 0.1) * this.pour.stream.pace;
       steps = Math.min(Math.floor(this.pending / dt), MAX_STEPS);
       this.pending = Math.min(this.pending - steps * dt, dt);
     }
@@ -204,107 +214,30 @@ function connectPointer(app: App): void {
   }
 }
 
-function panel(app: App, detail: PourQualityName): void {
-  const gui = new GUI({ title: 'WebGPU Foam', width: 300 });
-  gui.domElement.id = 'panel';
-  gui.$title.setAttribute('aria-label', 'WebGPU Foam settings');
-  gui.$title.title = 'WebGPU Foam settings';
-  gui.$title.innerHTML = `
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"
-      stroke-linecap="round" aria-hidden="true">
-      <path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" />
-    </svg>
-    <span>WebGPU Foam</span>`;
-  choices(
-    gui.$children,
-    'Scene',
-    ['basin', 'glass'],
-    'glass',
-    (name) => (name === 'basin' ? 'Basin' : 'Glass'),
-    'Switching scenes restarts the simulation.',
-    () => location.assign('./'),
-  );
-  choices(
-    gui.$children,
-    'Detail',
-    Object.keys(POUR_QUALITY) as PourQualityName[],
-    detail,
-    (name) => name[0]!.toUpperCase() + name.slice(1),
-    'Higher detail adds particles and uses more GPU memory. Changing detail reloads the demo.',
-    (name) => {
-      const url = new URL(location.href);
-      url.searchParams.set('detail', name);
-      location.replace(url);
-    },
-  );
-  choices(
-    gui.$children,
-    'Resolution',
-    resolutions,
-    app.resolution,
-    (value) => value + '%',
-    'Sharpness of the picture. Lower it if playback is slow. The simulation stays the same.',
-    (percent) => {
-      app.resolution = percent;
-      const url = new URL(location.href);
-      url.searchParams.set('resolution', String(percent));
-      history.replaceState(null, '', url);
-      app.requestDraw();
-    },
-  );
-  const { settings } = app.pour;
-  const { look } = app.picture;
-  const add = (target: object, key: string, range: [number, number, number], name: string, help: string) => {
-    const controller = gui.add(target, key as never, ...range).name(name);
-    const note = document.createElement('div');
-    note.className = 'foam-help';
-    note.id = `foam-help-${key}`;
-    note.textContent = help;
-    controller.domElement.after(note);
-    controller.domElement.querySelector('input')?.setAttribute('aria-describedby', note.id);
-  };
-  add(app.pace, 'speed', [0.1, 1.5, 0.05], 'Speed', '1 shows a real glass about three times slower than life.');
-  add(
-    settings,
-    'stream',
-    [0.3, 1.6, 0.05],
-    'Stream',
-    'Cross-section of the stream. A thicker one fills the glass sooner.',
-  );
-  add(
-    settings,
-    'level',
-    [0.4, 1.05, 0.01],
-    'Fill height',
-    'The stream stops when the water at rest will stand this high.',
-  );
-  add(settings, 'bubbles', [0, 2, 0.05], 'Tiny bubbles', 'How readily air is dragged under as fine bubbles.');
-  add(settings, 'bubbleSize', [0.5, 2, 0.05], 'Bubble size', 'Applies to bubbles born from now on.');
-  add(
-    settings,
-    'bubbleRise',
-    [0.2, 3, 0.05],
-    'Rise speed',
-    'Lower values let the water carry bubbles around for longer.',
-  );
-  add(
-    settings,
-    'merging',
-    [0, 10, 0.1],
-    'Merging',
-    'How readily bubbles that touch become one. At 0 they all stay tiny. Larger bubbles rise faster.',
-  );
-  add(
-    look,
-    'dispersion',
-    [0, 4, 0.1],
-    'Dispersion',
-    'How far glass and water bend colours apart. 1 is a little more than in life.',
-  );
-  add(look, 'light', [0.2, 2, 0.05], 'Light', 'Brightness of the room and the sun.');
-  add(look, 'sparkle', [0, 2, 0.05], 'Bubble glints', 'Brightness of the points of light on the bubbles.');
-  gui.onChange(() => app.requestDraw());
-  gui.close();
+/** Why some settings do nothing here. */
+const NO_FILM = 'Only in Basin, which draws fine foam as a film. Here each bubble is drawn.';
+const NO_CROWD = 'Only in Basin, where clear bubbles grow out of a film.';
+const MISSING: Missing = {
+  filmColor: NO_FILM,
+  filmBrightness: NO_FILM,
+  opacity: NO_FILM,
+  shadow: NO_FILM,
+  backing: NO_FILM,
+  detail: NO_FILM,
+  capHeight: 'Only in Basin, where large bubbles stand above the surface as caps.',
+  arcWidth: 'Only in Basin, where large bubbles stand above the surface as caps.',
+  lowerLight: 'Only in Basin, where large bubbles stand above the surface as caps.',
+  bubbleLife: 'Only in Basin. Here bubbles do not age under water.',
+  seedDensity: NO_CROWD,
+  birthRate: NO_CROWD,
+  wallSpacing: NO_CROWD,
+};
+
+function remember(key: string, value: string): URL {
+  const url = new URL(location.href);
+  url.searchParams.set(key, value);
+  history.replaceState(null, '', url);
+  return url;
 }
 
 async function start(): Promise<void> {
@@ -322,13 +255,48 @@ async function start(): Promise<void> {
     const names = Object.keys(POUR_QUALITY) as PourQualityName[];
     const usual = isPhone ? 'lite' : 'high';
     const detail = names.find((name) => name === query.get('detail')) ?? usual;
-    const pour = Pour.create(gpu, POUR_QUALITY[detail]);
+    const solver = query.get('solver');
+    const pour = Pour.create(gpu, POUR_QUALITY[detail], solver === 'flip' || solver === 'pic' ? solver : 'apic');
     const picture = await GlassPicture.create(gpu, pour, canvas);
     const app = new App(gpu, await pour, picture);
     Object.assign(window, { app }); // for the console and for tests
 
     connectPointer(app);
-    panel(app, detail);
+    const selectView = scenePanel(
+      { name: 'glass', settings: app.pour, missing: MISSING, views: VIEWS },
+      () => {
+        app.pour.updateSettings();
+        app.requestDraw();
+      },
+      (index) => app.setView(index),
+      {
+        details: names,
+        detail,
+        supported: names,
+        resolutions,
+        resolution: app.resolution,
+        setResolution: (percent) => {
+          app.resolution = percent;
+          remember('resolution', String(percent));
+          app.requestDraw();
+        },
+        setSolver: (method) => remember('solver', method),
+        setDetail: (name) => {
+          remember('view', VIEWS[app.picture.mode]!.toLowerCase());
+          location.replace(remember('detail', name));
+        },
+        setScene: () => location.assign('./'),
+      },
+    );
+    document.documentElement.style.setProperty('--pictures', `url(${pictures})`);
+    connectSplit(divider, picture, () => app.requestDraw());
+    const wanted = query.get('view')?.toLowerCase();
+    selectView(
+      Math.max(
+        0,
+        VIEWS.findIndex((name) => name.toLowerCase() === wanted),
+      ),
+    );
     addEventListener('resize', () => app.requestDraw());
     play.addEventListener('click', () => app.togglePause());
     element('replay').addEventListener('click', () => app.restart());
@@ -336,7 +304,9 @@ async function start(): Promise<void> {
       if (event.target instanceof HTMLInputElement || event.ctrlKey || event.altKey || event.metaKey) {
         return;
       }
-      if (event.key === ' ' && !(event.target instanceof HTMLButtonElement)) {
+      if (/^[1-3]$/.test(event.key)) {
+        selectView(Number(event.key) - 1);
+      } else if (event.key === ' ' && !(event.target instanceof HTMLButtonElement)) {
         app.togglePause();
       } else if (event.key.toLowerCase() === 'r') {
         app.restart();

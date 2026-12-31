@@ -6,7 +6,8 @@
  */
 
 import { linear, type Gpu, type Kernel, type Resources } from '../core/gpu';
-import { clamp, smoothstep } from '../core/math';
+import type { TransferMethod } from '../basin/tank';
+import { clamp, smoothstep, toLinear } from '../core/math';
 import type { Vec3 } from '../render/camera';
 import { DEFAULTS, motionBlock } from '../settings';
 import { litresUpTo, shapeTable } from './shape';
@@ -53,6 +54,7 @@ const DRIFT_TIME = 1 / 30;
 const STILL_SIDE = 192;
 /** Cells of the grid of bubbles and entries of each, as in fizzgrid.wgsl. */
 const FIZZ_CELLS = 56 * 46 * 64;
+/** Room in their lists for each bubble. Most touch one or two cells. */
 const FIZZ_ENTRIES = 8;
 /** Buckets in which bubbles look for a partner to merge with. */
 const FIZZ_BUCKETS = 16384;
@@ -75,18 +77,60 @@ const PARAM_SETTINGS = 160;
 const count = (size: readonly number[]) => size.reduce((product, n) => product * n, 1);
 
 export class Pour {
-  readonly settings = {
-    /** Thickness of the stream, 1 as in the opening. */
-    stream: 1,
-    /** Height of the water at which the stream stops, in metres of the scene. */
-    level: FULL_HEIGHT,
-    /** How many bubbles, how large, and how fast they rise. */
-    bubbles: 1,
-    bubbleSize: 1,
-    bubbleRise: 1,
-    /** How readily two bubbles that touch become one. */
-    merging: 1,
+  /** The same settings as in the basin (basin/tank.ts), with the values of this scene. Those of foam films are missing. */
+  readonly stream = { pace: 1, flow: 1, fill: 1 };
+  readonly water = {
+    particleSize: 0.45,
+    waterColor: [1, 1, 1],
+    transparency: 1,
+    reflections: 1,
+    solver: 'apic' as TransferMethod,
+    apic: 1,
+    flipDamping: 18,
+    // Glass is smoother than steel.
+    wallDrag: 0.3,
+    filmDrag: 1,
+    pressureSteps: 32,
   };
+  readonly look = { light: 1, dispersion: 1 };
+  readonly foam = {
+    /** Whether bubbles hold together at the surface. In clean water they burst there. */
+    holds: false,
+    coverage: 1,
+    color: [1, 1, 1],
+    upperLight: 1,
+    airRate: 1,
+    birthSize: 1,
+    impactThreshold: 1,
+    tumbleRate: 1,
+    stirRadiusCm: 7,
+    // Clean water: stirring alone makes no bubbles.
+    stirFoam: 0,
+    surfaceLife: 1,
+    bubbleRise: 1,
+    spread: 1,
+    mergeRate: 1,
+    largeGrowth: 1,
+  };
+
+  /** Hand changed settings to the solver. The others are read in every step or picture. */
+  updateSettings(): void {
+    const { water } = this;
+    const apic = water.solver === 'apic' ? water.apic : 0;
+    this.paramFloats.set(motionBlock({ ...DEFAULTS, motion: { ...DEFAULTS.motion, apic } }), PARAM_SETTINGS);
+    this.gpu.device.queue.writeBuffer(
+      this.resources.waterControls as GPUBuffer,
+      0,
+      new Float32Array([
+        ...water.waterColor.map(toLinear),
+        water.transparency,
+        water.reflections,
+        water.solver === 'flip' ? water.flipDamping : -1,
+        water.wallDrag,
+        water.filmDrag,
+      ]),
+    );
+  }
 
   readonly gridSize: Vec3;
   readonly surfaceSize: Vec3;
@@ -116,6 +160,7 @@ export class Pour {
     private readonly gpu: Gpu,
     private readonly kernels: Record<string, Kernel>,
     readonly quality: PourQuality,
+    method: TransferMethod,
   ) {
     const { dx, dt } = quality;
     this.gridSize = GLASS_BOX.map((length) => Math.ceil(length / dx - 1e-3)) as Vec3;
@@ -132,9 +177,11 @@ export class Pour {
     );
     this.paramFloats.set([dx, dt, 1 / dx, dx / 2], PARAM_CELL);
     this.paramFloats.set([0, 0, 1, 1], PARAM_SWELL);
-    this.paramFloats.set(motionBlock({ ...DEFAULTS, motion: { ...DEFAULTS.motion, apic: 1 } }), PARAM_SETTINGS);
+    this.water.pressureSteps = quality.sweeps;
+    this.water.solver = method;
 
     this.createBuffers();
+    this.updateSettings();
     this.surfaceTexture = this.createVolume('surface', this.surfaceSize, 'r16float');
     this.resources.surfaceTexture = this.surfaceTexture.createView();
     if (gpu.directSurface) {
@@ -164,10 +211,8 @@ export class Pour {
     const binGroups = Math.ceil(this.binCount / 256);
     resources.params = gpu.uniform('params', PARAMS_BYTES);
     resources.jet = gpu.uniform('jet', 48);
-    resources.fizzSettings = gpu.uniform('fizzSettings', 32);
+    resources.fizzSettings = gpu.uniform('fizzSettings', 48);
     resources.waterControls = gpu.uniform('waterControls', 32);
-    // Tint, transparency and reflections are not used here. Then no FLIP, drag along walls, and drag of thin films.
-    queue.writeBuffer(resources.waterControls, 0, new Float32Array([1, 1, 1, 1, 1, -1, 0.3, 1]));
 
     // What each of them holds is explained in the shaders that declare them.
     const sizes = {
@@ -200,8 +245,10 @@ export class Pour {
       blocksBefore: blocks * 4,
       blockList: blocks * 4,
       fizz: this.quality.bubbles * FIZZ_BYTES,
-      fizzCells: FIZZ_CELLS * FIZZ_ENTRIES * 4,
+      fizzFirst: (FIZZ_CELLS + 1) * 4,
+      fizzCells: this.quality.bubbles * FIZZ_ENTRIES * 8,
       fizzPairs: FIZZ_BUCKETS * 2 * 4,
+      fizzRoom: this.quality.bubbles * 16,
       ...(gpu.directSurface ? {} : { packedSurface: voxels * 2 }),
     };
     for (const [name, bytes] of Object.entries(sizes)) {
@@ -232,11 +279,13 @@ export class Pour {
     return [Math.ceil(x / 4), Math.ceil(y / 4), Math.ceil(z / 8)];
   }
 
-  static async create(gpu: Gpu, quality: PourQuality): Promise<Pour> {
+  static async create(gpu: Gpu, quality: PourQuality, method: TransferMethod): Promise<Pour> {
     const compile = (shaders: string[], entry?: string, constants?: Record<string, number>) =>
       gpu.compute(['common', 'records', 'grid', ...shaders], entry, constants);
     const smoothing = ['block', gpu.directSurface ? 'surfstore' : 'surfpack', 'surfblur'];
     const calm = ['glassplace', 'glassshape', 'solid', 'calm'];
+    // What bubbles do in every scene, and the numbers of this one.
+    const rules = ['bubbles', 'glassrules'];
     const pending = {
       glassGrid: compile(['glassplace', 'glassshape', 'glassgrid']),
       openFaces: compile(['solidface'], 'faces'),
@@ -258,9 +307,10 @@ export class Pour {
       pressureSweep: compile(['matrixlists', 'sor']),
       applyPressure: compile(['tile', 'freesurface', 'project']),
       transfer: compile(['glassplace', 'solid', 'watercontrols', 'transfer']),
-      moveFizz: compile(['gather', 'solid', 'fizzrecords', 'fizz']),
-      pairFizz: compile(['fizzrecords', 'fizzmerge'], 'pair'),
-      mergeFizz: compile(['fizzrecords', 'fizzmerge'], 'merge'),
+      moveFizz: compile([...rules, 'gather', 'solid', 'fizzrecords', 'fizz']),
+      packFizz: compile([...rules, 'fizzrecords', 'fizzgrid', 'fizzpack']),
+      pairFizz: compile([...rules, 'fizzrecords', 'fizzmerge'], 'pair'),
+      mergeFizz: compile([...rules, 'fizzrecords', 'fizzmerge'], 'merge'),
       fizzCells: compile(['fizzrecords', 'fizzgrid', 'fizzcells']),
       ribbon: compile(['ribbon']),
       splat: compile(['splat']),
@@ -276,7 +326,7 @@ export class Pour {
     };
     const names = Object.keys(pending);
     const kernels = await Promise.all(Object.values(pending));
-    const pour = new Pour(gpu, Object.fromEntries(kernels.map((kernel, i) => [names[i]!, kernel])), quality);
+    const pour = new Pour(gpu, Object.fromEntries(kernels.map((kernel, i) => [names[i]!, kernel])), quality, method);
 
     pour.upload();
     const encoder = gpu.device.createCommandEncoder();
@@ -311,6 +361,7 @@ export class Pour {
       'tilesBefore',
       'fizz',
       'fizzPairs',
+      'fizzRoom',
     ]) {
       encoder.clearBuffer(this.resources[name] as GPUBuffer);
     }
@@ -330,14 +381,17 @@ export class Pour {
     const { position, velocity, strength } = this.stir;
     this.paramInts[PARAM_STEP_INDEX] = this.steps;
     this.paramFloats[PARAM_TIME] = this.time;
-    this.paramFloats.set([...position.map((p, i) => p - GLASS_ORIGIN[i]!), 0.07, ...velocity, strength], PARAM_POINTER);
+    this.paramFloats.set(
+      [...position.map((p, i) => p - GLASS_ORIGIN[i]!), this.foam.stirRadiusCm / 100, ...velocity, strength],
+      PARAM_POINTER,
+    );
     this.gpu.device.queue.writeBuffer(this.resources.params as GPUBuffer, 0, this.paramBytes);
   }
 
   /** Let in as much water as belongs into this step. Returns the number of particles. */
   private pour(): number {
     const { dx, dt } = this.quality;
-    const limit = this.byHand ? ROOM_LITRES * 0.94 : litresUpTo(this.settings.level);
+    const limit = this.byHand ? ROOM_LITRES * 0.94 : litresUpTo(FULL_HEIGHT * this.stream.fill);
     if (this.delivered >= limit) {
       this.pouring = false;
     }
@@ -345,7 +399,7 @@ export class Pour {
 
     // The stream swells within a moment, and its lower end is round. The jug is put down slowly, so the stream ends thin.
     const ending = clamp((limit - this.delivered) / 20, 0.2, 1);
-    const radius = 0.055 * Math.sqrt(this.settings.stream * ending) * (0.45 + 0.55 * smoothstep(0, 0.09, this.time));
+    const radius = 0.055 * Math.sqrt(this.stream.flow * ending) * (0.45 + 0.55 * smoothstep(0, 0.09, this.time));
     const speed = Math.hypot(...DIRECTION);
     this.delivered += this.pouring ? Math.PI * radius ** 2 * speed * dt * 1000 : 0;
     const total = Math.floor((this.delivered / 1000 / dx ** 3) * PER_CELL);
@@ -362,10 +416,22 @@ export class Pour {
     queue.writeBuffer(this.resources.jet as GPUBuffer, 0, jet.buffer);
     this.emitted = total;
 
-    const { bubbles, bubbleSize, bubbleRise, merging } = this.settings;
-    const fizz = new DataView(new ArrayBuffer(32));
+    const { foam } = this;
+    const fizz = new DataView(new ArrayBuffer(48));
     fizz.setUint32(0, Math.max(total, 1), true);
-    [0.009 * bubbles, bubbleSize, bubbleRise, merging].forEach((value, i) => fizz.setFloat32(4 + i * 4, value, true));
+    [
+      0.009 * foam.airRate,
+      foam.birthSize,
+      foam.bubbleRise,
+      foam.mergeRate,
+      foam.impactThreshold,
+      foam.tumbleRate,
+      foam.stirFoam,
+      foam.surfaceLife,
+      foam.spread,
+      foam.largeGrowth,
+      foam.holds ? 1 : 0,
+    ].forEach((value, i) => fizz.setFloat32(4 + i * 4, value, true));
     queue.writeBuffer(this.resources.fizzSettings as GPUBuffer, 0, fizz.buffer);
     return added;
   }
@@ -413,6 +479,9 @@ export class Pour {
     encoder.clearBuffer(resources.tilesNow as GPUBuffer);
     encoder.clearBuffer(resources.tileArgs as GPUBuffer, 0, 4);
     encoder.clearBuffer(resources.matrix as GPUBuffer, 0, 16);
+    if (this.foam.holds) {
+      encoder.clearBuffer(resources.fizzFirst as GPUBuffer);
+    }
 
     pass = encoder.beginComputePass();
     run('particlesToGrid', allParticles);
@@ -421,7 +490,7 @@ export class Pour {
     runOnTiles('gravity');
     runOnTiles('pressureRows');
     run('sweepArgs', [1]);
-    for (let i = 0; i < this.quality.sweeps; i++) {
+    for (let i = 0; i < this.water.pressureSteps; i++) {
       this.sweeps.forEach((sweep, color) => {
         const bindings = { ...resources, sweep };
         gpu.runIndirect(pass, kernels.pressureSweep!, bindings, resources.sweepArgs as GPUBuffer, color * 16);
@@ -429,8 +498,12 @@ export class Pour {
     }
     runOnTiles('applyPressure');
     run('transfer', allParticles);
+    if (this.foam.holds) {
+      run('fizzCells', linear(this.quality.bubbles));
+      run('packFizz', linear(this.quality.bubbles));
+    }
     run('moveFizz', linear(this.quality.bubbles));
-    if (this.settings.merging > 0) {
+    if (this.foam.mergeRate > 0) {
       run('pairFizz', linear(this.quality.bubbles));
       run('mergeFizz', linear(FIZZ_BUCKETS));
     }
@@ -445,7 +518,7 @@ export class Pour {
     const { gpu, kernels, resources, surfaceSize } = this;
     const allBlocks = surfaceSize.map((n) => Math.ceil(n / 8));
     encoder.clearBuffer(resources.blocksNow as GPUBuffer);
-    encoder.clearBuffer(resources.fizzCells as GPUBuffer);
+    encoder.clearBuffer(resources.fizzFirst as GPUBuffer);
     encoder.clearBuffer(resources.stillness as GPUBuffer, 0, 8);
     gpu.device.queue.writeBuffer(resources.blockArgs as GPUBuffer, 0, new Uint32Array([0, 2, 1, 0]));
 

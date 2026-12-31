@@ -13,7 +13,7 @@ import { connectSplit } from '../ui/split';
 import { particleCounter } from './census';
 import { filmView, tapView, type View } from './film';
 import { connectPointer } from './navigation';
-import { basinPanel } from './panel';
+import { scenePanel } from './panel';
 import { FIELD_OF_VIEW, Picture } from './picture';
 import { supportsDetail, Tank, TANK_QUALITY, type TankQualityName } from './tank';
 
@@ -161,7 +161,7 @@ class App {
     const { dt } = this.tank.quality;
     let steps = 0;
     if (!this.paused) {
-      this.pending += Math.min(interval / 1000, 0.1);
+      this.pending += Math.min(interval / 1000, 0.1) * this.tank.stream.pace;
       steps = Math.min(Math.floor(this.pending / dt), MAX_STEPS);
       this.pending = Math.min(this.pending - steps * dt, dt);
     }
@@ -216,11 +216,24 @@ async function start(): Promise<void> {
       url.searchParams.set('view', MODES[picture.mode]!.toLowerCase());
       location.replace(url);
     }
-    const selectView = basinPanel(
-      app.tank,
+    const selectView = scenePanel(
+      {
+        name: isTap ? 'tap' : 'basin',
+        settings: app.tank,
+        missing: {
+          dispersion: 'Only in Glass. Steel and a shallow pool part colours too little to see.',
+          ...(isTap && {
+            flow: 'Set by Jet radius here.',
+            birthSize: 'Set by Bubble size of the tap here.',
+          }),
+        },
+        views: MODES,
+        jet: isTap ? app.tank.jet : undefined,
+      },
       () => app.updateSettings(),
       (index) => app.setView(index),
       {
+        details: levels,
         detail,
         supported,
         resolutions,

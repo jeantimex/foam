@@ -14,11 +14,10 @@
 /// Edges of the grid's cells in metres. They take turns, for small bubbles and for those that have grown.
 const FINE = 0.012;
 const COARSE = 0.03;
-/// Chance per second that two bubbles in touch become one. Most only brush past each other, for the water between them must
-/// drain first.
-const JOINS = 10.0;
-/// Largest radius in metres that a merger may have, so that no bubble collects all the others.
-const LIMIT = 0.014;
+/// Radii in metres from which a bubble begins to count as large, and from which it does.
+const GROWN = vec2f(0.004, 0.008);
+/// Walls in foam last: how much less readily bubbles merge there.
+const FOAM_JOINS = 0.03;
 
 @compute @workgroup_size(256)
 fn pair(@builtin(global_invocation_id) id: vec3u) {
@@ -27,9 +26,8 @@ fn pair(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let step = params.stepIndex;
-  let shift = vec3f(hash1(3u * step), hash1(3u * step + 1u), hash1(3u * step + 2u));
-  let cell = vec3i(floor(fizz[slot].position / select(FINE, COARSE, step % 4u == 0u) + shift));
-  let bucket = hash3(cell.x, cell.y, cell.z) % (arrayLength(&fizzPairs) / 2u);
+  let cell = select(FINE, COARSE, step % 4u == 0u);
+  let bucket = meeting_bucket(fizz[slot].position, cell, step, arrayLength(&fizzPairs) / 2u);
   let random = hash3(i32(slot), i32(step), 91);
   atomicMax(&fizzPairs[2u * bucket + (random & 1u)], max(0x10000u, random & 0xffff0000u) | slot);
 }
@@ -48,19 +46,24 @@ fn merge(@builtin(global_invocation_id) id: vec3u) {
   }
   let a = fizz[first & 0xffffu];
   let b = fizz[second & 0xffffu];
-  let gas = vec2f(a.radius * a.radius * a.radius, b.radius * b.radius * b.radius);
-  let total = gas.x + gas.y;
-  if (distance(a.position, b.position) > a.radius + b.radius || total > LIMIT * LIMIT * LIMIT) {
+  let radii = vec2f(a.radius, b.radius);
+  let grown = mix(1.0, fizzSettings.growth, smoothstep(GROWN.x, GROWN.y, max(a.radius, b.radius)));
+  // Life only runs out near the surface.
+  let inFoam = select(1.0, FOAM_JOINS, fizzSettings.holds > 0.0 && min(a.life, b.life) < 1.0);
+  let rate =
+    fizzSettings.merging
+      * grown
+      * inFoam
+      * joining_rate(bubble_rules(), b.position - a.position, a.velocity - b.velocity, radii);
+  if (hash1(first ^ second ^ params.stepIndex) >= rate * params.dt) {
     return;
   }
-  if (hash1(first ^ second ^ params.stepIndex) >= fizzSettings.merging * JOINS * params.dt) {
-    return;
-  }
-  let share = gas.y / total;
+  let gas = radii * radii * radii;
+  let share = gas.y / (gas.x + gas.y);
   fizz[first & 0xffffu] =
     Fizz(
       mix(a.position, b.position, share),
-      pow(total, 1.0 / 3.0),
+      joined_radius(radii),
       mix(a.velocity, b.velocity, share),
       max(a.life, b.life),
     );

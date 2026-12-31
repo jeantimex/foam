@@ -7,30 +7,12 @@
  * (boards.wgsl).
  */
 
-struct Shot {
-  eye: vec3f,
-  /// Tangent of half the vertical field of view.
-  tanHalf: f32,
-  right: vec3f,
-  aspect: f32,
-  up: vec3f,
-  /// Rays per pixel.
-  samples: f32,
-  forward: vec3f,
-  /// How much more blue light is bent than red, 1 as in life. 0 draws all colours with one ray.
-  dispersion: f32,
-  size: vec2f,
-  /// Brightness of the room and the sun, and of the bubbles.
-  light: f32,
-  sparkle: f32,
-}
-
-@group(1) @binding(0) var<uniform> shot: Shot;
 @group(1) @binding(1) var linearSampler: sampler;
 @group(1) @binding(3) var surfaceTexture: texture_3d<f32>;
 @group(1) @binding(4) var occupancyTexture: texture_3d<f32>;
 @group(1) @binding(6) var<storage, read> fizz: array<Fizz>;
-@group(1) @binding(7) var<storage, read> fizzCells: array<u32>;
+@group(1) @binding(7) var<storage, read> fizzCells: array<vec2u>;
+@group(1) @binding(8) var<storage, read> fizzFirst: array<u32>;
 
 const PI = 3.1415927;
 /// Cosine and sine of the angle by which the room is turned around the glass, so that its window stands to the side of the first view.
@@ -64,6 +46,12 @@ const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 /// Total reflections after which a beam begins to spread, and after which nothing is left of its direction.
 const SPREADS = 1.0;
 const SPREAD = 5.0;
+
+/// Shade of bubbles in the clay view, and how fast they fade with the water in front of them, per metre.
+const CLAY_BUBBLE = 0.75;
+const CLAY_DEPTH = 2.5;
+/// Share of the light around it that foam gives back.
+const FOAM_WHITE = 0.85;
 
 const AIR = 0u;
 const WATER = 1u;
@@ -298,7 +286,9 @@ fn mirrored(cosine: f32, ratio: f32) -> f32 {
 ///
 /// Each is a ball of air. Near its edge light is mirrored completely, because it cannot get from water into air at a flat
 /// angle, and the middle spreads what lies behind. So a bubble shows the window of the room as glints on a dark ring.
-fn fizz_light(p: vec3f, d: vec3f, distance: f32, pixel: f32) -> vec4f {
+/// With `asClay` they are plain balls instead, fainter with the depth of water in front.
+/// `inAir` is for foam above the water: thin films that are clear in the middle and white towards the edge.
+fn fizz_light(p: vec3f, d: vec3f, distance: f32, pixel: f32, asClay: bool, inAir: bool) -> vec4f {
   let origin = p - TANK_ORIGIN;
   let inverse = 1.0 / select(d, vec3f(1e-7), abs(d) < vec3f(1e-7));
   let way = select(vec3i(-1), vec3i(1), d > vec3f(0));
@@ -311,10 +301,11 @@ fn fizz_light(p: vec3f, d: vec3f, distance: f32, pixel: f32) -> vec4f {
   for (var i = 0; i < 110 && t < distance && passes > 0.02; i++) {
     let next = min(exits.x, min(exits.y, exits.z));
     if (all(cell >= vec3i(0)) && all(cell < FIZZ_GRID)) {
-      let start = fizz_cell(cell);
-      let count = min(fizzCells[start], FIZZ_ROOM);
-      for (var n = 0u; n < count; n++) {
-        let bubble = fizz[fizzCells[start + 1u + n]];
+      var next_entry = fizzFirst[fizz_cell(cell)];
+      while (next_entry != 0u) {
+        let entry = fizzCells[next_entry];
+        next_entry = entry.y;
+        let bubble = fizz[entry.x];
         let offset = bubble.position - origin;
         let along = dot(offset, d);
         // Each bubble counts only in the cell that holds the nearest point of the ray.
@@ -323,15 +314,31 @@ fn fizz_light(p: vec3f, d: vec3f, distance: f32, pixel: f32) -> vec4f {
         }
         let across = d * along - offset;
         let gap = length(across);
-        let cover = saturate((bubble.radius - gap) / pixel + 0.5) * min(1.0, 1.6 * bubble.radius / pixel);
+        var cover =
+          saturate((bubble.radius - gap) / pixel + 0.5) * min(1.0, 1.6 * bubble.radius / pixel) * shot.coverage;
+        cover = min(cover, 1.0);
         if (cover <= 0.0) {
           continue;
         }
         let q = min(gap / bubble.radius, 0.985);
         let side = across / max(gap, 1e-7);
         let n0 = side * q - d * sqrt(1.0 - q * q);
+        if (asClay) {
+          let seen = cover * exp(-CLAY_DEPTH * select(along, 0.0, inAir));
+          light += passes * seen * CLAY_BUBBLE * clay_light(n0);
+          passes *= 1.0 - seen;
+          continue;
+        }
         let mirror = reflect(d, n0);
         let at = p + d * along;
+        if (inAir) {
+          // Light goes to and fro between many films, so what comes out is the mean of the room.
+          let film = cover * mix(0.22, 0.9, q * q * q);
+          let shine = mix(FOAM_WHITE * shot.light * sky() * (0.65 + 0.35 * n0.z), scene(at, mirror, WOOD_MEAN), 0.12);
+          light += passes * film * shot.bubbleTint * shine;
+          passes *= 1.0 - film;
+          continue;
+        }
         var color = scene(at, mirror, WOOD_MEAN);
         if (q < 0.75) {
           let share = mirrored(sqrt(1.0 - q * q), 1.0 / WATER_INDEX);
@@ -348,7 +355,7 @@ fn fizz_light(p: vec3f, d: vec3f, distance: f32, pixel: f32) -> vec4f {
             dot(n0, normalize(vec3f(0.55, -0.35, -0.6))),
           ) * 0.5;
         color += (glint + 0.10) * shot.sparkle * vec3f(0.90, 0.98, 1.0);
-        light += passes * cover * color;
+        light += passes * cover * shot.bubbleTint * color;
         passes *= 1.0 - cover;
       }
     }
@@ -374,6 +381,17 @@ fn index_of(medium: u32, glassIndex: f32, waterIndex: f32) -> f32 {
     return glassIndex;
   }
   return select(1.0, waterIndex, medium == WATER);
+}
+
+/// Foam that stands above the water, along the piece of a ray through air up to `hit`.
+fn foam_above(p: vec3f, d: vec3f, hit: Hit, asClay: bool) -> vec4f {
+  let start = box_range(p, d).x;
+  let way = hit.distance - start;
+  if (way <= 0.0) {
+    return vec4f(0, 0, 0, 1);
+  }
+  let entry = p + d * start;
+  return fizz_light(entry, d, way, shot.tanHalf * 2.0 / shot.size.y * distance(entry, shot.eye) * 1.1, asClay, true);
 }
 
 /// Total reflections of the last ray that was followed.
@@ -405,9 +423,21 @@ fn trace(start: vec3f, direction: vec3f, first: Hit, glassIndex: f32, waterIndex
       }
       if (medium == WATER && hit.distance > 0.0) {
         let pixel = shot.tanHalf * 2.0 / shot.size.y * distance(p, shot.eye) * 1.1;
-        let bubbles = fizz_light(p, d, hit.distance, pixel);
+        let bubbles = fizz_light(p, d, hit.distance, pixel, false, false);
         light += passes * bubbles.rgb;
         passes *= bubbles.a * exp(-hit.distance * vec3f(0.15, 0.07, 0.03));
+        let tint = waterControls.tint;
+        if (waterControls.transparency < 1.0 || any(tint < vec3f(1))) {
+          // As in basinview.wgsl.
+          let clear = pow(waterControls.transparency, max(hit.distance * 6.0, 0.0001));
+          light += passes * (1.0 - clear) * tint * 0.32 * shot.light;
+          passes *= clear * exp((tint - 1.0) * (hit.distance * 7.0));
+        }
+      }
+      if (medium == AIR && shot.foam > 0.0) {
+        let foam = foam_above(p, d, hit, false);
+        light += passes * foam.rgb;
+        passes *= foam.a;
       }
       if (hit.kind == 0u) {
         break;
@@ -433,8 +463,11 @@ fn trace(start: vec3f, direction: vec3f, first: Hit, glassIndex: f32, waterIndex
     }
     let ratio = index_of(next, glassIndex, waterIndex) / index_of(medium, glassIndex, waterIndex);
     let cosine = clamp(-dot(d, normal), 0.0, 1.0);
-    let share = mirrored(cosine, ratio);
+    var share = mirrored(cosine, ratio);
     let mirror = reflect(d, normal);
+    if (share < 0.999 && medium == AIR) {
+      share = min(share * waterControls.reflections, 0.998);
+    }
     if (share >= 0.999) {
       turns += 1.0;
       if (turns >= SPREAD) {
@@ -516,8 +549,77 @@ fn look(d: vec3f, hue: f32, inColours: bool) -> vec3f {
   return light;
 }
 
+// ---- Clay and particles --------------------------------------------------------------------------------------------
+
+/// The plain views: shapes without mirrors and without bending, so everything is seen where it is. Of the glass only a pale outline is
+/// left. With `solid` the water is drawn as clay, with the bubbles in it. Otherwise it is left out, and glassgrains.wgsl draws its
+/// particles on top.
+fn plain(d: vec3f, solid: bool) -> vec3f {
+  var p = shot.eye;
+  var outline = 0.0;
+  // Foam above the water, and how much of what lies behind it still shows.
+  var foam = vec4f(0, 0, 0, 1);
+  var shade = 0.05;
+  if (d.z < -1e-4) {
+    let q = p - d * (p.z / d.z);
+    shade = 0.13 * clay_light(vec3f(0, 0, 1)) * mix(0.62, 1.0, shadow(vec3f(q.xy, 0.0)));
+  }
+  if (!solid) {
+    shade = 0.012;
+  }
+  // Rim and foot, each entered and left on the near and on the far side.
+  for (var i = 0; i < 6; i++) {
+    let hit = march(p, d, false);
+    if (solid && shot.foam > 0.0) {
+      let piece = foam_above(p, d, hit, true);
+      foam = vec4f(foam.rgb + foam.a * piece.rgb, foam.a * piece.a);
+    }
+    if (hit.kind == 0u) {
+      break;
+    }
+    p += d * hit.distance;
+    var normal: vec3f;
+    var isWater = hit.kind == 2u;
+    if (isWater) {
+      normal = water_normal(p);
+    } else {
+      normal = glass_at(p).normal;
+      outline = max(outline, pow(1.0 - abs(dot(normal, d)), 3.0));
+      p += d * 4e-4;
+      p += d * march_glass(p, d);
+      let glass = glass_at(p);
+      normal = -glass.normal;
+      isWater = glass.room > -0.004 && density_at(p + glass.normal * 0.002) > WATER_EDGE;
+    }
+    p += d * 4e-4;
+    if (isWater && solid) {
+      let depth = march(p, d, true).distance;
+      let pixel = shot.tanHalf * 2.0 / shot.size.y * distance(p, shot.eye);
+      let bubbles = fizz_light(p, d, depth, pixel, true, false);
+      shade = bubbles.r + bubbles.a * CLAY_WATER * clay_light(normal);
+      break;
+    }
+    if (isWater) {
+      // Go on behind the water.
+      p += d * (march(p, d, true).distance + 4e-4);
+    }
+  }
+  return vec3f(mix(foam.r + foam.a * shade, 0.6, 0.55 * outline));
+}
+
 @fragment
 fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let mode = shot_mode_at(pixel.xy);
+  if (mode != 0u) {
+    var seen = vec3f(0);
+    for (var i = 0; i < 2; i++) {
+      let uv = (pixel.xy + (f32(i) - 0.5) * vec2f(0.5, 0.25)) / shot.size * vec2f(2, -2) + vec2f(-1, 1);
+      let d = normalize(shot.forward + shot.tanHalf * (uv.x * shot.aspect * shot.right + uv.y * shot.up));
+      let light = plain(d, mode == 1u);
+      seen += 0.5 * vec3f(develop(light.r), develop(light.g), develop(light.b));
+    }
+    return vec4f(seen, 1);
+  }
   // Eyes see fine changes of brightness, but not of colour. So only a part of the rays is followed in three colours. The others make
   // the brightness finer.
   var colour = vec3f(0);

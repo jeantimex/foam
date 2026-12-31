@@ -284,7 +284,7 @@ body {
 
 .basin-views {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--views), minmax(0, 1fr));
   gap: 6px;
   padding: 12px 10px 10px;
 }
@@ -307,7 +307,8 @@ body {
   aspect-ratio: 28 / 19;
   width: 100%;
   border-radius: 9px;
-  background: url('./views.webp') calc(var(--i) * 25%) 0 / 500% 100%;
+  background: var(--pictures, url('./views.webp')) calc(var(--i) * 100% / (var(--views) - 1)) 0 /
+    calc(var(--views) * 100%) 100%;
   opacity: 0.72;
 }
 

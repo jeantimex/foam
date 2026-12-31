@@ -459,11 +459,9 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
     rest = select(0.0, rest + 0.5 / 63.0, PACKED_FOAM && previousKind == 2u);
 
     // Big bubbles rise fast, fine ones linger as a milky cloud: 0.06 to 0.38 m/s. Few die before they surface.
-    var rise = select(0.06 + 0.32 * pow(hash1(id), 2.0), 0.06 + 0.32 * rest, rest > 0.0);
-    if (params.outlet.w > 0.0) {
-      // Tiny ones hang in the water and wait for others. Merged ones leave them behind.
-      rise = 0.04 + 0.30 * rest;
-    }
+    // Under the tap tiny ones hang in the water and wait for others. Merged ones leave them behind.
+    let size = select(pow(hash1(id), 2.0), rest, rest > 0.0 || params.outlet.w > 0.0);
+    let rise = rise_speed(bubble_rules(), size);
     particle.velocity = sample_velocity(particle.position, particle.velocity) + vec3f(0, 0, rise * params.bubbleRise);
     if (params.outlet.w > 0.0) {
       let delta = particle.position.xy - params.jetOrigin.xy;

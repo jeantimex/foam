@@ -3,8 +3,9 @@
  * entered in every cell it touches.
  */
 @group(0) @binding(1) var<storage, read> fizz: array<Fizz>;
-/// Per cell the number of bubbles, then their slots. Zeroed before.
-@group(0) @binding(2) var<storage, read_write> fizzCells: array<atomic<u32>>;
+/// How many entries there are, then per cell the first of its entries (fizzgrid.wgsl). Zeroed before.
+@group(0) @binding(2) var<storage, read_write> fizzFirst: array<atomic<u32>>;
+@group(0) @binding(3) var<storage, read_write> fizzCells: array<vec2u>;
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -23,10 +24,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         if (any(cell < vec3i(0)) || any(cell >= FIZZ_GRID)) {
           continue;
         }
-        let start = fizz_cell(cell);
-        let n = atomicAdd(&fizzCells[start], 1u);
-        if (n < FIZZ_ROOM) {
-          atomicStore(&fizzCells[start + 1u + n], slot);
+        let entry = atomicAdd(&fizzFirst[0], 1u) + 1u;
+        if (entry < arrayLength(&fizzCells)) {
+          fizzCells[entry] = vec2u(slot, atomicExchange(&fizzFirst[fizz_cell(cell)], entry));
         }
       }
     }

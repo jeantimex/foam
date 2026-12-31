@@ -20,6 +20,9 @@ struct FoamControls {
   impactThreshold: f32,
   tumbleRate: f32,
   seedDensity: f32,
+  birthSize: f32,
+  /// Brightness of the finished picture.
+  light: f32,
 }
 
 @group(0) @binding(7) var<uniform> controls: FoamControls;

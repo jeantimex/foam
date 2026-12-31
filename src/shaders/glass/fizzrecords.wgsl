@@ -18,4 +18,16 @@ struct FizzSettings {
   rise: f32,
   /// How readily two that touch become one, 1 as in the panel's default, 0 for never.
   merging: f32,
+  /// How much harder water must collide to drag air under.
+  threshold: f32,
+  /// Share of births from tumbling and from stirring.
+  tumbling: f32,
+  stirring: f32,
+  /// Time at the surface, and how much bubbles stray from the current.
+  life: f32,
+  spread: f32,
+  /// How much more readily large bubbles merge than small ones.
+  growth: f32,
+  /// 1 if bubbles hold together as foam at the surface, 0 if they burst there.
+  holds: f32,
 }

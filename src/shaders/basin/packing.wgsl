@@ -61,7 +61,8 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
     return;
   }
   let variation = hash1(id ^ 0x7c15u);
-  let seed = max(select(SMALLEST_PIT * (1.0 + 0.38 * variation), 0.0, faucet), pow(gas, 1.0 / 3.0));
+  let seed =
+    max(select(controls.birthSize * SMALLEST_PIT * (1.0 + 0.38 * variation), 0.0, faucet), pow(gas, 1.0 / 3.0));
   let size = select(radius, seed, isNew);
   let cellSize = params.foamMapCell / f32(spots_per_cell());
   let side = vec2i(params.foamMapSize * spots_per_cell());
@@ -103,9 +104,7 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
         }
         return;
       }
-      let mass = size * size * size;
-      let otherMass = pit.w * pit.w * pit.w;
-      shift += offset.xy / max(distance, 1e-5) * overlap * otherMass / (mass + otherMass);
+      shift += offset.xy / max(distance, 1e-5) * overlap * yielding(size, pit.w);
       let strain = overlap / min(size, pit.w);
       compression += strain;
       if (strain > strongest) {
@@ -183,7 +182,7 @@ fn merge(@builtin(global_invocation_id) invocation: vec3u) {
   var root = 0.0;
   if (a > b || (a == b && index > other)) {
     let random = hash1(hash3(i32(index), i32(params.stepIndex), 23));
-    root = pit_root(pow(volume, 1.0 / 3.0), random);
+    root = pit_root(joined_radius(vec2f(a, b)), random);
     let centre = mix(pits[index].xy, pits[other].xy, b * b * b / volume);
     whitewater[index].position = vec3f(centre, pits[index].z);
   }

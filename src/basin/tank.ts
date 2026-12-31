@@ -9,7 +9,7 @@
  */
 
 import { linear, type Gpu, type Kernel, type Resources } from '../core/gpu';
-import { smoothstep } from '../core/math';
+import { smoothstep, toLinear } from '../core/math';
 import type { Vec3 } from '../render/camera';
 import { DEFAULTS, motionBlock, type Settings } from '../settings';
 
@@ -108,6 +108,9 @@ const FOAM_STEP = 1 / 120;
 /** Times that bubbles in foam make way for each other in one step of the foam. */
 const PACKING_RUNS = 2;
 
+/** Life of a bubble at the surface of clean water, compared with one in foam. */
+const CLEAN_LIFE = 0.04;
+
 const PARTICLE_ROW = 65536;
 // Bytes per element, and places in the parameter block: see sim.ts and common.wgsl.
 const PARAMS_BYTES = 784;
@@ -130,10 +133,17 @@ const PARAM_JET_ORIGIN = 188;
 const PARAM_RAFT = 192;
 
 const count = (size: readonly number[]) => size.reduce((product, n) => product * n, 1);
-const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 export class Tank {
   readonly jet = { speed: 1.65, radius: 0.038, aeration: 0.8, size: 1.35, burst: 1, circulation: 1, drift: 1 };
+  readonly stream = {
+    /** Simulated seconds per second. */
+    pace: 1,
+    /** Cross-section of the stream and the water it brings, 1 as usual. */
+    flow: 1,
+    fill: 1,
+  };
+  readonly look = { light: 1, dispersion: 0 };
   readonly water = {
     particleSize: 0.45,
     waterColor: [1, 1, 1],
@@ -148,6 +158,8 @@ export class Tank {
   };
 
   readonly foam = {
+    /** Whether bubbles hold together at the surface. In clean water they burst as soon as they get there. */
+    holds: true,
     coverage: 1,
     color: [1, 1, 1],
     filmColor: [1, 1, 1],
@@ -159,6 +171,8 @@ export class Tank {
     bubbleRise: 1,
     spread: 1,
     airRate: 1,
+    /** Size of new caps, 1 as usual. */
+    birthSize: 1,
     impactThreshold: 1,
     tumbleRate: 1,
     seedDensity: 0.35,
@@ -199,12 +213,16 @@ export class Tank {
         water.filmDrag,
       ]),
     );
-    const { surfaceLife, bubbleLife, bubbleRise, spread } = this.foam;
+    const { holds, surfaceLife, bubbleLife, bubbleRise, spread } = this.foam;
     this.paramFloats.set(
       motionBlock({
         ...FOAM_SETTINGS,
         motion: { ...FOAM_SETTINGS.motion, apic },
-        foam: { ...FOAM_SETTINGS.foam, lifetime: FOAM_SETTINGS.foam.lifetime * surfaceLife, spread },
+        foam: {
+          ...FOAM_SETTINGS.foam,
+          lifetime: FOAM_SETTINGS.foam.lifetime * surfaceLife * (holds ? 1 : CLEAN_LIFE),
+          spread,
+        },
         bubbles: { ...FOAM_SETTINGS.bubbles, lifetime: bubbleLife, rise: bubbleRise },
       }),
       PARAM_SETTINGS,
@@ -214,7 +232,7 @@ export class Tank {
       this.resources.controls as GPUBuffer,
       0,
       new Float32Array([
-        birthRate,
+        holds ? birthRate : 0,
         mergeRate,
         largeGrowth,
         wallSpacing * 0.001,
@@ -234,6 +252,8 @@ export class Tank {
         this.foam.impactThreshold,
         this.foam.tumbleRate,
         this.foam.seedDensity,
+        this.foam.birthSize,
+        this.look.light,
       ]),
     );
   }
@@ -348,7 +368,7 @@ export class Tank {
     const volumeCells = count(this.volumeSize);
     const binGroups = Math.ceil(this.binCount / 256);
     resources.params = gpu.uniform('params', PARAMS_BYTES);
-    resources.controls = gpu.uniform('controls', 96);
+    resources.controls = gpu.uniform('controls', 112);
     resources.waterControls = gpu.uniform('waterControls', 32);
     this.updateSettings();
     this.foamParams = gpu.uniform('foamParams', PARAMS_BYTES);
@@ -435,6 +455,8 @@ export class Tank {
     const smoothing = ['block', gpu.directSurface ? 'surfstore' : 'surfpack', 'surfblur'];
     // Foam as in the close-up scene of the sea.
     const foam = { COVE_FOAM: 1 };
+    // What bubbles do in every scene, and the numbers of this one.
+    const rules = ['bubbles', 'basinrules'];
     const pending = {
       sinkGrid: compile(['sink', 'sinkgrid']),
       openFaces: compile(['solidface'], 'faces'),
@@ -456,14 +478,14 @@ export class Tank {
       pressureSweep: compile(['matrixlists', 'sor']),
       applyPressure: compile(['tile', 'freesurface', 'project']),
       transfer: compile(['sink', 'solid', 'watercontrols', 'transfer']),
-      trapAir: compile(['gather', 'foamcontrols', 'plunge']),
-      pairAir: compile(['foamcontrols', 'coalesce'], 'pair_air'),
-      mergeAir: compile(['foamcontrols', 'coalesce'], 'merge_air'),
+      trapAir: compile([...rules, 'gather', 'foamcontrols', 'plunge']),
+      pairAir: compile([...rules, 'foamcontrols', 'coalesce'], 'pair_air'),
+      mergeAir: compile([...rules, 'foamcontrols', 'coalesce'], 'merge_air'),
       ...(isTap
         ? Object.fromEntries(
             [1, 2, 3].flatMap((round) => [
-              [`pairAir${round}`, compile(['foamcontrols', 'coalesce'], 'pair_air', { ROUND: round })],
-              [`mergeAir${round}`, compile(['foamcontrols', 'coalesce'], 'merge_air', { ROUND: round })],
+              [`pairAir${round}`, compile([...rules, 'foamcontrols', 'coalesce'], 'pair_air', { ROUND: round })],
+              [`mergeAir${round}`, compile([...rules, 'foamcontrols', 'coalesce'], 'merge_air', { ROUND: round })],
             ]),
           )
         : {}),
@@ -471,7 +493,7 @@ export class Tank {
       foamLayers: compile(['raft']),
       foamBlur: compile(['threads', 'cohere'], 'across', foam),
       foamPotential: compile(['threads', 'cohere'], 'main', foam),
-      moveWhitewater: compile(['solid', 'gather', 'domesize', 'diffuse'], 'main', {
+      moveWhitewater: compile([...rules, 'solid', 'gather', 'domesize', 'diffuse'], 'main', {
         ...foam,
         PACKED_FOAM: 1,
         FOAM_HOLD: 0.15,
@@ -480,8 +502,8 @@ export class Tank {
         BOX_Z: TANK_SIZE[2],
       }),
       claimSpots: compile(['pitsize', 'claim']),
-      packBubbles: compile(['pitsize', 'foamcontrols', 'packing']),
-      mergeBubbles: compile(['pitsize', 'foamcontrols', 'packing'], 'merge'),
+      packBubbles: compile([...rules, 'pitsize', 'foamcontrols', 'packing']),
+      mergeBubbles: compile([...rules, 'pitsize', 'foamcontrols', 'packing'], 'merge'),
       volume: compile(['volume'], 'main', { START_DRY: 1 }),
       listWhitewater: compile(['waves', 'compact'], 'white'),
       splat: compile(['splat']),
@@ -604,9 +626,11 @@ export class Tank {
     const speed = this.isTap
       ? this.jet.speed
       : TAP_SPEED * (TAP_START + (1 - TAP_START) * smoothstep(...TAP_OPENING, this.openFor));
-    const radius = this.isTap ? this.jet.radius : TAP_RADIUS;
+    const radius = this.isTap ? this.jet.radius : TAP_RADIUS * Math.sqrt(this.stream.flow);
     const center = this.isTap ? FAUCET_OUTLET : TAP_CENTER;
-    const litres = this.tapOpen ? (this.isTap ? Math.PI * radius ** 2 * 1000 : TAP_LITRES) * speed * dt : 0;
+    const litres = this.tapOpen
+      ? (this.isTap ? Math.PI * radius ** 2 * 1000 : TAP_LITRES * this.stream.flow) * speed * dt
+      : 0;
     this.delivered += litres;
     // Fractions of a particle are carried over, so that not a drop gets lost.
     const total = Math.floor((this.delivered / 1000 / dx ** 3) * PER_CELL);
@@ -670,7 +694,7 @@ export class Tank {
   step(): void {
     const { gpu, kernels, resources } = this;
     const allParticles = linear(this.maxParticles);
-    if (!this.byHand && this.delivered >= (this.isTap ? 104 : FULL_LITRES)) {
+    if (!this.byHand && this.delivered >= (this.isTap ? 104 : FULL_LITRES) * this.stream.fill) {
       this.tapOpen = false;
     }
     this.upload();

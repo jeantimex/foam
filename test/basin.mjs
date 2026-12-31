@@ -107,6 +107,28 @@ try {
     views.selected,
     ['Beauty', 'Clay', 'Particles', 'Wetness', 'Mesh'].map((name, i) => [i, name, 'true', i === 0]),
   );
+  // Foam is a value: without it, bubbles burst at the surface and no caps form.
+  const switched = await page.evaluate(async () => {
+    const { tank } = app;
+    const measure = async (holds) => {
+      tank.foam.holds = holds;
+      tank.updateSettings();
+      tank.reset();
+      app.advance(8);
+      const floats = new Float32Array(await readBuffer(tank.resources.whitewater));
+      const bits = new Uint32Array(floats.buffer);
+      const caps = new Float32Array(await readBuffer(tank.resources.pits));
+      let foam = 0;
+      for (let i = 0; i < bits.length; i += 8) {
+        foam += floats[i + 3] > 0 && (bits[i + 7] & 3) === 1;
+      }
+      return { foam, caps: caps.filter((radius, i) => i % 4 === 3 && radius > 0).length };
+    };
+    return { off: await measure(false), on: await measure(true) };
+  });
+  console.log(switched);
+  assert.equal(switched.off.caps, 0);
+  assert.ok(switched.on.caps > 1000 && switched.on.foam > 5 * switched.off.foam, JSON.stringify(switched));
   // Isolated drops on the chute and floor should settle, but still respond to a push.
   const drops = await page.evaluate(async () => {
     const { tank, gpu } = app;

@@ -1,15 +1,30 @@
-import GUI from 'lil-gui';
-import { MODES } from '../ui/views';
-import { TANK_QUALITY, type Tank, type TankQualityName, type TransferMethod } from './tank';
+import GUI, { type Controller } from 'lil-gui';
+import type { Tank, TransferMethod } from './tank';
 
-interface QualityControls {
+/** Every setting of the demo. All scenes have the same ones, each with its own values. */
+export type Settings = Pick<Tank, 'stream' | 'water' | 'foam'> & { look: { light: number; dispersion: number } };
+type Key = { [Group in keyof Settings]: keyof Settings[Group] }[keyof Settings];
+/** Settings that do nothing in a scene, and why. The panel shows them greyed out. */
+export type Missing = Partial<Record<Key, string>>;
+
+interface Scene {
+  name: 'basin' | 'tap' | 'glass';
+  settings: { [Group in keyof Settings]: Partial<Settings[Group]> };
+  missing: Missing;
+  views: readonly string[];
+  /** Extra settings of the tap. */
+  jet?: Tank['jet'];
+}
+
+interface QualityControls<Detail extends string> {
   setScene(name: string): void;
-  detail: TankQualityName;
-  supported: TankQualityName[];
+  details: Detail[];
+  detail: Detail;
+  supported: Detail[];
   resolutions: number[];
   resolution: number;
   setResolution(percent: number): void;
-  setDetail(name: TankQualityName): void;
+  setDetail(name: Detail): void;
   setSolver(method: TransferMethod): void;
 }
 
@@ -54,7 +69,39 @@ export function choices<T extends string | number>(
   }
 }
 
-const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | keyof Tank['jet'] | 'reset', string> = {
+/** A row of pictures to choose a view from. Returns a function that chooses one. */
+export function viewButtons(parent: HTMLElement, names: readonly string[], change: (index: number) => void) {
+  const views = document.createElement('div');
+  views.className = 'basin-views';
+  views.style.setProperty('--views', String(names.length));
+  views.setAttribute('role', 'group');
+  views.setAttribute('aria-label', 'View');
+  parent.append(views);
+  const buttons = names.map((name, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = name;
+    button.title = `${name} (${index + 1})`;
+    button.style.setProperty('--i', String(index));
+    button.addEventListener('click', () => select(index));
+    views.append(button);
+    return button;
+  });
+  const select = (index: number) => {
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+    change(index);
+  };
+  return select;
+}
+
+const descriptions: Record<Key | keyof Tank['jet'] | 'reset', string> = {
+  pace: 'Simulated seconds per second. Glass is ten times life size, so 1 already looks about three times slower than life.',
+  holds: 'On, bubbles hold together at the surface and pile up as foam. Off, they burst there, as in clean water.',
+  flow: 'Cross-section of the stream. A thicker one fills the vessel sooner and splashes more.',
+  fill: 'How much water flows before the stream stops by itself. 1 is the usual amount.',
+  birthSize: 'Size of bubbles when they appear. Applies to those born from now on.',
+  light: 'Brightness of the room and the sun.',
+  dispersion: 'How far glass and water bend colours apart. 1 is a little more than in life.',
   speed: 'Exit speed in metres per second. A faster jet hits harder and fills the basin sooner.',
   radius: 'Radius of the jet at the nozzle in metres. A wider jet delivers more water.',
   aeration: 'Air carried by the jet. Try 0 for a clear stream or 1 for a cloudy stream with a dense bubble cluster.',
@@ -71,8 +118,8 @@ const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | keyof Tank
   apic: 'APIC only. Lower this to soften small swirls. Zero gives PIC motion.',
   flipDamping: 'FLIP only. Mixes in more PIC each second to reduce noise and calm ripples.',
   pressureSteps: 'More iterations keep water volume steadier but cost more GPU time per step.',
-  wallDrag: 'Slows fast water as it runs along the steel chute and walls.',
-  filmDrag: 'Slows thin sheets of water on steel as the stream drains away.',
+  wallDrag: 'Slows fast water as it runs along steel or glass.',
+  filmDrag: 'Slows thin sheets of water on steel or glass as the stream drains away.',
   coverage: '0 hides foam and bubbles, 1 is the original look, 2 adds coverage. Works while paused.',
   filmColor: 'Tints the thin layer of foam between bubbles. White keeps the natural lighting.',
   filmBrightness: 'Brightens or darkens the foam layer without changing its opacity.',
@@ -102,12 +149,12 @@ const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | keyof Tank
   reset: 'Restore the initial water, solver and foam settings without restarting the simulation.',
 };
 
-/** Shading can be compared on a paused frame. Growth needs moving water. */
-export function basinPanel(
-  { water, foam, isTap, jet }: Tank,
+/** Shading can be compared on a paused frame. Growth needs moving water. Returns a function that chooses a view. */
+export function scenePanel<Detail extends string>(
+  { name: scene, settings, missing, views, jet }: Scene,
   update: () => void,
   onView: (index: number) => void,
-  quality: QualityControls,
+  quality: QualityControls<Detail>,
 ) {
   const gui = new GUI({ title: 'WebGPU Foam', width: 300 });
   gui.domElement.id = 'panel';
@@ -119,17 +166,36 @@ export function basinPanel(
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" />
     </svg>
     <span>WebGPU Foam</span>`;
+  /** Add a setting, or a greyed out line if this scene has no use for it. */
+  const add = <Group extends keyof Settings>(
+    parent: GUI,
+    group: Group,
+    key: keyof Settings[Group] & Key,
+    name: string,
+    ...range: [number, number, number] | []
+  ): Controller => {
+    if (missing[key]) {
+      return parent
+        .add({ [key]: '–' }, key)
+        .name(name)
+        .disable();
+    }
+    const values = settings[group] as Record<string, number>;
+    const isPlain = range.length > 0 || typeof values[key] === 'boolean';
+    return (isPlain ? parent.add(values, key, ...range) : parent.addColor(values, key)).name(name);
+  };
+
   choices(
     gui.$children,
     'Scene',
     // The tap is not ready yet: only ?scene=tap opens it.
-    isTap ? ['basin', 'tap', 'glass'] : ['basin', 'glass'],
-    isTap ? 'tap' : 'basin',
+    scene === 'tap' ? ['basin', 'tap', 'glass'] : ['basin', 'glass'],
+    scene,
     (name) => ({ basin: 'Basin', tap: 'Water Tap', glass: 'Glass' })[name]!,
     'Switching scenes restarts the simulation.',
     quality.setScene,
   );
-  if (isTap) {
+  if (jet) {
     const faucet = gui.addFolder('Water Tap');
     faucet.add(jet, 'speed', 0.6, 2.6, 0.05).name('Jet speed (m/s)');
     faucet.add(jet, 'radius', 0.026, 0.046, 0.001).name('Jet radius (m)');
@@ -139,36 +205,20 @@ export function basinPanel(
     faucet.add(jet, 'size', 0.5, 2, 0.05).name('Bubble size');
     faucet.add(jet, 'burst', 0, 3, 0.05).name('Burst rate');
   }
-  const views = document.createElement('div');
-  views.className = 'basin-views';
-  views.setAttribute('role', 'group');
-  views.setAttribute('aria-label', 'View');
-  gui.$children.append(views);
-  const buttons = MODES.map((name, index) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = name;
-    button.title = `${name} (${index + 1})`;
-    button.style.setProperty('--i', String(index));
-    button.addEventListener('click', () => selectView(index));
-    views.append(button);
-    return button;
-  });
-  function selectView(index: number) {
-    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+  const selectView = viewButtons(gui.$children, views, (index) => {
     size.domElement.toggleAttribute('hidden', index !== 2);
     onView(index);
-  }
-  const size = gui.add(water, 'particleSize', 0, 1.5, 0.01).name('Water particle size');
+  });
+  const size = add(gui, 'water', 'particleSize', 'Water particle size', 0, 1.5, 0.01);
   choices(
     gui.$children,
     'Solver',
     ['pic', 'apic', 'flip'] as const,
-    water.solver,
+    settings.water.solver!,
     (s) => s.toUpperCase(),
     descriptions.solver,
     (method) => {
-      water.solver = method;
+      settings.water.solver = method;
       syncSolver();
       quality.setSolver(method);
       update();
@@ -177,7 +227,7 @@ export function basinPanel(
   choices(
     gui.$children,
     'Detail',
-    Object.keys(TANK_QUALITY) as TankQualityName[],
+    quality.details,
     quality.detail,
     (name) => name[0]!.toUpperCase() + name.slice(1),
     'Higher detail adds particles and uses more GPU memory. Changing detail reloads the demo.',
@@ -193,61 +243,75 @@ export function basinPanel(
     'Sharpness of the picture. Lower it if playback is slow. The simulation stays the same.',
     quality.setResolution,
   );
+
+  add(gui, 'foam', 'holds', 'Foam');
+
+  const stream = gui.addFolder('Stream');
+  add(stream, 'stream', 'pace', 'Speed (×)', 0.1, 1.5, 0.05);
+  add(stream, 'stream', 'flow', 'Stream (×)', 0.3, 1.6, 0.05);
+  add(stream, 'stream', 'fill', 'Fill level (×)', 0.4, 1.12, 0.01);
+
   const liquid = gui.addFolder('Water').close();
-  liquid.addColor(water, 'waterColor').name('Water color');
-  liquid.add(water, 'transparency', 0, 1, 0.01).name('Transparency');
-  liquid.add(water, 'reflections', 0, 2, 0.01).name('Reflections');
-  const affine = liquid.add(water, 'apic', 0, 1, 0.01).name('APIC strength');
-  const damping = liquid.add(water, 'flipDamping', 0, 60, 1).name('FLIP damping');
+  add(liquid, 'water', 'waterColor', 'Water color');
+  add(liquid, 'water', 'transparency', 'Transparency', 0, 1, 0.01);
+  add(liquid, 'water', 'reflections', 'Reflections', 0, 2, 0.01);
+  const affine = add(liquid, 'water', 'apic', 'APIC strength', 0, 1, 0.01);
+  const damping = add(liquid, 'water', 'flipDamping', 'FLIP damping', 0, 60, 1);
   const syncSolver = () => {
-    affine.enable(water.solver === 'apic');
-    damping.enable(water.solver === 'flip');
+    affine.enable(settings.water.solver === 'apic');
+    damping.enable(settings.water.solver === 'flip');
   };
   syncSolver();
-  liquid.add(water, 'pressureSteps', 10, 60, 1).name('Pressure iterations');
-  liquid.add(water, 'wallDrag', 0, 8, 0.1).name('Wall drag');
-  liquid.add(water, 'filmDrag', 0, 30, 0.5).name('Water film drag');
+  add(liquid, 'water', 'pressureSteps', 'Pressure iterations', 10, 60, 1);
+  add(liquid, 'water', 'wallDrag', 'Wall drag', 0, 8, 0.1);
+  add(liquid, 'water', 'filmDrag', 'Water film drag', 0, 30, 0.5);
 
-  const look = gui.addFolder('Foam appearance');
-  look.add(foam, 'coverage', 0, 2, 0.01).name('Foam & bubbles');
-  look.addColor(foam, 'filmColor').name('Film color');
-  look.add(foam, 'filmBrightness', 0, 2, 0.01).name('Film brightness');
-  look.add(foam, 'opacity', 0, 1.3, 0.01).name('Film opacity');
-  look.add(foam, 'shadow', 0, 1, 0.01).name('Foam shadow');
-  look.addColor(foam, 'color').name('Bubble color');
-  look.add(foam, 'backing', 0, 2, 0.01).name('Foam around bubbles');
-  look.add(foam, 'capHeight', 0.12, 0.4, 0.01).name('Large bubble height');
-  look.add(foam, 'upperLight', 0, 2, 0.01).name('Upper highlight');
-  look.add(foam, 'arcWidth', 0.3, 2, 0.01).name('Highlight width');
-  look.add(foam, 'lowerLight', 0, 1, 0.01).name('Lower rim');
-  look.add(foam, 'detail', 0, 1.5, 0.01).name('Fine bubbles');
+  const light = gui.addFolder('Light').close();
+  add(light, 'look', 'light', 'Light', 0.2, 2, 0.05);
+  add(light, 'look', 'dispersion', 'Dispersion', 0, 4, 0.1);
 
-  const formation = gui.addFolder('Foam formation').close();
-  formation.add(foam, 'airRate', 0, 3, 0.05).name('Air entrainment');
-  formation.add(foam, 'impactThreshold', 0.25, 3, 0.05).name('Impact threshold');
-  formation.add(foam, 'tumbleRate', 0, 5, 0.05).name('Turbulence foam');
-  formation.add(foam, 'stirRadiusCm', 2, 15, 0.5).name('Stir radius (cm)');
-  formation.add(foam, 'stirFoam', 0, 3, 0.05).name('Stir foam');
+  const look = gui.addFolder('Foam appearance').close();
+  add(look, 'foam', 'coverage', 'Foam & bubbles', 0, 2, 0.01);
+  add(look, 'foam', 'filmColor', 'Film color');
+  add(look, 'foam', 'filmBrightness', 'Film brightness', 0, 2, 0.01);
+  add(look, 'foam', 'opacity', 'Film opacity', 0, 1.3, 0.01);
+  add(look, 'foam', 'shadow', 'Foam shadow', 0, 1, 0.01);
+  add(look, 'foam', 'color', 'Bubble color');
+  add(look, 'foam', 'backing', 'Foam around bubbles', 0, 2, 0.01);
+  add(look, 'foam', 'capHeight', 'Large bubble height', 0.12, 0.4, 0.01);
+  add(look, 'foam', 'upperLight', 'Upper highlight', 0, 2, 0.01);
+  add(look, 'foam', 'arcWidth', 'Highlight width', 0.3, 2, 0.01);
+  add(look, 'foam', 'lowerLight', 'Lower rim', 0, 1, 0.01);
+  add(look, 'foam', 'detail', 'Fine bubbles', 0, 1.5, 0.01);
+
+  const formation = gui.addFolder('Foam formation');
+  add(formation, 'foam', 'airRate', 'Air entrainment', 0, 3, 0.05);
+  add(formation, 'foam', 'birthSize', 'Bubble size (×)', 0.5, 2, 0.05);
+  add(formation, 'foam', 'impactThreshold', 'Impact threshold', 0.25, 3, 0.05);
+  add(formation, 'foam', 'tumbleRate', 'Turbulence foam', 0, 5, 0.05);
+  add(formation, 'foam', 'stirRadiusCm', 'Stir radius (cm)', 2, 15, 0.5);
+  add(formation, 'foam', 'stirFoam', 'Stir foam', 0, 3, 0.05);
 
   const life = gui.addFolder('Lifetime and motion').close();
-  life.add(foam, 'surfaceLife', 0.05, 4, 0.05).name('Surface life (×)');
-  life.add(foam, 'bubbleLife', 0.05, 4, 0.05).name('Underwater life (×)');
-  life.add(foam, 'bubbleRise', 0, 3, 0.05).name('Rise speed (×)');
-  life.add(foam, 'spread', 0, 3, 0.05).name('Foam spread');
+  add(life, 'foam', 'surfaceLife', 'Surface life (×)', 0.05, 4, 0.05);
+  add(life, 'foam', 'bubbleLife', 'Underwater life (×)', 0.05, 4, 0.05);
+  add(life, 'foam', 'bubbleRise', 'Rise speed (×)', 0, 3, 0.05);
+  add(life, 'foam', 'spread', 'Foam spread', 0, 3, 0.05);
 
   const growth = gui.addFolder('Bubble growth').close();
-  growth.add(foam, 'seedDensity', 0.05, 1.5, 0.01).name('Min. foam density');
-  growth.add(foam, 'birthRate', 0, 3, 0.05).name('New bubbles');
-  growth.add(foam, 'mergeRate', 0, 3, 0.05).name('Merge rate');
-  growth.add(foam, 'largeGrowth', 0, 10, 0.05).name('Large bubble growth');
-  growth.add(foam, 'wallSpacing', 0.2, 1.5, 0.01).name('Gap (mm)');
+  add(growth, 'foam', 'seedDensity', 'Min. foam density', 0.05, 1.5, 0.01);
+  add(growth, 'foam', 'birthRate', 'New bubbles', 0, 3, 0.05);
+  add(growth, 'foam', 'mergeRate', 'Merge rate', 0, 10, 0.05);
+  add(growth, 'foam', 'largeGrowth', 'Large bubble growth', 0, 10, 0.05);
+  add(growth, 'foam', 'wallSpacing', 'Gap (mm)', 0.2, 1.5, 0.01);
   gui.onChange(update);
   gui.add({ reset: () => gui.reset() }, 'reset').name('Reset settings');
   for (const controller of gui.controllersRecursive()) {
     const help = document.createElement('div');
     help.className = 'foam-help';
     help.id = `foam-help-${controller.property}`;
-    help.textContent = descriptions[controller.property as keyof typeof descriptions];
+    help.textContent =
+      missing[controller.property as Key] ?? descriptions[controller.property as keyof typeof descriptions];
     controller.domElement.after(help);
     for (const input of controller.domElement.querySelectorAll('input, button, select')) {
       input.setAttribute('aria-describedby', help.id);

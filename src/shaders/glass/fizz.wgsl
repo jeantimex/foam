@@ -17,12 +17,14 @@
 @group(0) @binding(5) var<storage, read> solidDistance: array<f32>;
 @group(0) @binding(6) var<storage, read_write> fizz: array<Fizz>;
 @group(0) @binding(7) var<uniform> fizzSettings: FizzSettings;
+/// Room that neighbours leave (fizzpack.wgsl). Only kept up to date if foam is on.
+@group(0) @binding(8) var<storage, read> fizzRoom: array<vec4f>;
 
 /// Radius in metres: most are near the lower end. A tenth of that in life, so 0.17 to 0.42 mm.
 const SMALLEST = 0.0017;
 const LARGEST = 0.0042;
-/// Speed in m/s that no bubble exceeds by itself, however large.
-const FASTEST = 0.8;
+/// Life that a bubble in foam uses up per second.
+const HELD_AGEING = 0.05;
 /// The water's surface, as a fill level.
 const SURFACE = 0.5;
 
@@ -68,7 +70,13 @@ fn birth(slot: u32) -> Fizz {
   let way = motion.velocity / speed;
   let slower = speed - dot(sample_velocity(position + way * 2.5 * params.dx, motion.velocity), way);
   let spin = length(vec3f(motion.vxDyz.x - motion.vyDxy.x, motion.vxDyz.y - motion.vzDx, motion.vyDz - motion.vzDyz.x));
-  let churn = max(smoothstep(0.25, 1.4, slower), 0.35 * smoothstep(25.0, 90.0, spin));
+  let rules = bubble_rules();
+  let eased = slower / fizzSettings.threshold;
+  var churn = air_trapped(rules, eased, 1.0, 1.0, spin, speed, fizzSettings.tumbling);
+  if (params.push.w > 0.001) {
+    let offset = position - params.pointer.xyz;
+    churn = max(churn, fizzSettings.stirring * air_stirred(offset, slower, 2.5 * params.dx, 1.0, spin, speed));
+  }
   if (hash1(seed + 6u) > churn) {
     return none;
   }
@@ -100,29 +108,45 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // The drag of a small bubble is so strong that it follows the water at once. It rises at a speed that grows with its size, and
   // wobbles a little.
   let wander =
-    (vec3f(hash1(seed), hash1(seed + 1u), hash1(seed + 2u)) - 0.5) * mix(
-      0.02,
-      0.12,
-      smoothstep(0.05, 0.4, length(water)),
-    );
-  let rise = fizzSettings.rise * min(0.12 + 0.32 * relative, FASTEST);
+    fizzSettings.spread
+      * (vec3f(hash1(seed), hash1(seed + 1u), hash1(seed + 2u)) - 0.5)
+      * mix(0.02, 0.12, smoothstep(0.05, 0.4, length(water)));
+  let rise = fizzSettings.rise * rise_speed(bubble_rules(), relative);
   var goal = water + wander + vec3f(0, 0, rise);
   if (fill < SURFACE) {
     // Out of the water: it floats on it, so it sinks back at once.
     goal = vec3f(water.xy, min(water.z, 0.0) - 0.35);
   }
+  // Pockets deep in the water are not the surface.
+  let foams =
+    fizzSettings.holds > 0.0 && fill < 0.86 && fill_at(bubble.position + vec3f(0, 0, 2.5 * params.dx)) < SURFACE;
+  if (foams) {
+    // Foam comes to rest at the surface. At full speed up and down, bubbles would be driven into each other.
+    let level = clamp((fill - SURFACE) / 0.36, -1.0, 1.0);
+    goal.z = water.z + level * select(0.2, rise, level > 0.0);
+  }
+  // In foam its neighbours hold it.
+  let room = fizzRoom[slot];
+  let held = select(0.0, smoothstep(0.0, 3.0, room.w), foams);
+  goal = vec3f(goal.xy * (1.0 - 0.5 * held), goal.z);
   bubble.velocity = mix(goal, bubble.velocity, exp(-dt * 60.0));
 
   // At the surface a bubble lasts for a moment, and longer where the water is quiet.
   if (fill < 0.86) {
-    bubble.life -= dt * mix(0.3, 0.9, smoothstep(0.15, 0.9, length(water))) * (0.4 + 1.2 * hash1(slot));
+    let alone = mix(0.3, 0.9, smoothstep(0.15, 0.9, length(water)));
+    let ageing = select(alone, HELD_AGEING, foams);
+    bubble.life -= dt * ageing * (0.4 + 1.2 * hash1(slot)) / fizzSettings.life;
   }
-  if (bubble.life <= 0.0 || fill < 0.08) {
+  if (bubble.life <= 0.0 || (fill < 0.08 && held < 0.3)) {
     fizz[slot].radius = 0.0;
     return;
   }
 
   var position = bubble.position + bubble.velocity * dt;
+  if (foams) {
+    let way = 0.5 * room.xyz;
+    position += way * min(1.0, 0.3 * bubble.radius / max(length(way), 1e-7));
+  }
   // Bubbles touch the glass, and slide up along it.
   let gap = sample_solid(position) - bubble.radius;
   if (gap < 0.0) {

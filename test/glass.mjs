@@ -66,7 +66,7 @@ try {
       async (apart, strength) => {
         const { pour, gpu } = app;
         pour.reset();
-        pour.settings.merging = strength;
+        pour.foam.mergeRate = strength;
         pour.step(); // sends the setting
         const { fizz } = pour.resources;
         const { queue } = gpu.device;
@@ -97,6 +97,72 @@ try {
   assert.deepEqual(await pair(0.009, 1000), [3, 4]);
   assert.deepEqual(await pair(0.005, 0), [3, 4]);
 
+  // Foam is a value: with it, bubbles stay at the surface and make room for each other. Without it, they burst there.
+  const surfaced = (holds) =>
+    page.evaluate(async (on) => {
+      const { pour } = app;
+      Object.assign(pour.foam, { holds: on, mergeRate: 1 });
+      pour.updateSettings();
+      pour.reset();
+      app.advance(10); // long after the pour, when hardly any new bubbles arrive
+      const data = new Float32Array(await readBuffer(pour.resources.fizz));
+      const floating = [];
+      for (let i = 0; i < data.length; i += 8) {
+        // Life only runs out at the surface.
+        if (data[i + 3] > 0 && data[i + 7] < 0.98) {
+          floating.push(data.subarray(i, i + 4));
+        }
+      }
+      let buried = 0;
+      for (const a of floating) {
+        buried += floating.some(
+          (b) => a !== b && Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 0.4 * (a[3] + b[3]),
+        );
+      }
+      return { count: floating.length, buried };
+    }, holds);
+  const foam = { on: await surfaced(true), off: await surfaced(false) };
+  console.log(foam);
+  assert.ok(foam.on.count > 250 && foam.on.count > 5 * foam.off.count, 'foam stays');
+  assert.ok(foam.on.buried < 0.1 * foam.on.count, 'bubbles in foam make room for each other');
+  await page.evaluate(() => app.pour.reset());
+
+  // Each view changes the picture to the right of the divider, and only there. The water stands still meanwhile.
+  await page.evaluate(() => app.advance(2.5));
+  await page.waitForSelector('#panel .basin-views');
+  const before = await page.evaluate(() => app.pour.steps);
+  const pictures = [];
+  for (const [key, name] of ['Beauty', 'Clay', 'Particles'].entries()) {
+    await page.keyboard.press(String(key + 1));
+    const state = await page.evaluate(async () => {
+      app.draw(false);
+      // Read the canvas in the same task that drew it.
+      const copy = new OffscreenCanvas(200, 100);
+      const context = copy.getContext('2d');
+      context.drawImage(document.getElementById('view'), 0, 0, 200, 100);
+      const mean = (x) => {
+        const { data } = context.getImageData(x, 0, 80, 100);
+        return [0, 1, 2].map((c) => data.reduce((sum, value, i) => sum + (i % 4 === c ? value : 0), 0) / 8000);
+      };
+      return {
+        left: mean(0),
+        right: mean(120),
+        mode: app.picture.mode,
+        chosen: document.querySelector('.basin-views [aria-pressed="true"]').textContent,
+        divided: !document.getElementById('split').hidden,
+        slider: !document.getElementById('foam-help-particleSize').previousElementSibling.hidden,
+      };
+    });
+    assert.deepEqual([state.mode, state.chosen, state.divided, state.slider], [key, name, key > 0, key === 2]);
+    pictures.push(state);
+  }
+  const apart = (a, b) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+  const [beauty, clay, grains] = pictures;
+  assert.ok(apart(beauty.left, clay.left) < 1 && apart(beauty.left, grains.left) < 1, 'Beauty stays on the left');
+  assert.ok(apart(beauty.right, clay.right) > 5 && apart(clay.right, grains.right) > 5, 'the right side changes');
+  assert.equal(await page.evaluate(() => app.pour.steps), before);
+  await page.keyboard.press('1');
+
   const width = () => page.$eval('canvas', (view) => view.width);
   const full = await width();
   await page.evaluate(() =>
@@ -111,9 +177,32 @@ try {
         [...document.querySelectorAll('.choices button')].find((b) => b.textContent === label).click();
       }, name),
     ]);
+  // Both scenes have the same settings in the same order. Those that a scene cannot use are greyed out and say why.
+  const lines = () =>
+    page.$$eval('#panel .lil-controller:not(.lil-title)', (all) =>
+      all
+        .filter((line) => line.querySelector('.lil-name'))
+        .map((line) => ({
+          name: line.querySelector('.lil-name').textContent,
+          off: line.classList.contains('lil-disabled'),
+          help: line.nextElementSibling?.textContent ?? '',
+        })),
+    );
+  const here = await lines();
+  assert.ok(here.length > 40, 'the settings are found');
+  assert.ok(here.every(({ off, name, help }) => !off || name === 'FLIP damping' || help.startsWith('Only in Basin')));
   await press('Basin');
   await page.waitForFunction(() => window.app?.ready, { timeout: 90_000 });
   assert.equal(await page.evaluate(() => app.tank.isTap), false);
+  const there = await lines();
+  assert.deepEqual(
+    there.map(({ name }) => name),
+    here.map(({ name }) => name),
+  );
+  assert.deepEqual(
+    there.filter(({ off }) => off).map(({ name }) => name),
+    ['FLIP damping', 'Dispersion'],
+  );
   await press('Glass');
   await page.waitForFunction(() => window.app?.ready && app.pour, { timeout: 90_000 });
   assert.deepEqual(session.errors, []);

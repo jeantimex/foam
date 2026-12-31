@@ -21,6 +21,23 @@
       This demo uses WebGPU to simulate water that is poured into a glass and the tiny bubbles it drags along.
     </canvas>
 
+    <!-- Divider between Beauty and another view. The arrow keys move it when it has the focus. -->
+    <div
+      id="split"
+      role="slider"
+      tabindex="0"
+      aria-label="Beauty comparison split"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="50"
+      hidden
+    >
+      <span class="side left">Beauty</span><span class="side right" id="split-name"></span>
+      <span class="knob" aria-hidden="true"
+        ><svg width="20" height="20" viewBox="0 0 24 24"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" /></svg
+      ></span>
+    </div>
+
     <a id="source" href="https://github.com/jeantimex/foam" target="_blank" rel="noopener" title="View Foam on GitHub">
       <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
         <path

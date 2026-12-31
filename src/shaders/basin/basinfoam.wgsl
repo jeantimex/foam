@@ -184,10 +184,11 @@ fn clear_bubble(
 }
 
 /// From light to colours on the screen.
-fn finish(light: vec3f, place: vec2f) -> vec4f {
+fn finish(radiance: vec3f, place: vec2f) -> vec4f {
   if (view_mode_at(place) == 1.0) {
-    return vec4f(pow(clamp(light, vec3f(0), vec3f(1)), vec3f(1.0 / 2.2)), 1);
+    return vec4f(pow(clamp(radiance, vec3f(0), vec3f(1)), vec3f(1.0 / 2.2)), 1);
   }
+  let light = radiance * select(1.0, controls.light, view_mode_at(place) == 0.0);
   // Interleaved gradient noise hides steps between two brightnesses.
   let noise = (fract(52.9829189 * fract(dot(floor(place), vec2f(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   return vec4f(vec3f(develop(light.r), develop(light.g), develop(light.b)) + noise, 1);
