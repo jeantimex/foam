@@ -1,5 +1,5 @@
 /*
- * The simulation behind the glass: a stream from the upper left fills a tumbler, and drags in tiny bubbles.
+ * The simulation behind the glass: a stream from the upper left fills a glass, and drags in tiny bubbles.
  *
  * The water is solved by the same kernels as in the basin (shaders/solver, and transfer.wgsl from shaders/basin). Only the
  * shape of the vessel, the source and the bubbles are new. The scene is ten times as large as in life, see shape.ts.
@@ -37,18 +37,18 @@ export const POUR_QUALITY = {
 export type PourQualityName = keyof typeof POUR_QUALITY;
 
 /** The stream: where it enters the scene, and its velocity there. It falls in a curve and meets the water a little right of the middle. */
-const OUTLET: Vec3 = [-0.33, 0, 1.72];
-const DIRECTION: Vec3 = [1.85, 0, -3];
+const OUTLET: Vec3 = [-0.26, 0, 1.72];
+const DIRECTION: Vec3 = [1.1, 0, -3];
 /** Width of the stream over its depth: it comes from the lip of a jug. */
 const FLATNESS = 1.75;
 /** Litres in the glass when the stream stops by itself, as a height of the water at rest. */
 const FULL_HEIGHT = 0.94;
 /** Most litres there is room for: a full glass and what runs over. */
-const ROOM_LITRES = 400;
+const ROOM_LITRES = 250;
 /** Seconds of rest after which a last thread of bubbles comes loose from the foot of the glass, and how long it lasts. */
 const PLUME_AFTER = 1.7;
 const PLUME_TIME = 1.5;
-const PLUME_SOURCE: Vec3 = [-0.235, -0.12, 0.235];
+const PLUME_SOURCE: Vec3 = [-0.165, -0.085, 0.215];
 
 const PER_CELL = 8;
 const SORT_EVERY = 6;
@@ -340,8 +340,8 @@ export class Pour {
     this.quietFor = this.pouring ? 0 : this.quietFor + dt;
 
     // The stream swells within a moment, and its lower end is round. The jug is put down slowly, so the stream ends thin.
-    const ending = clamp((limit - this.delivered) / 36, 0.2, 1);
-    const radius = 0.072 * Math.sqrt(this.settings.stream * ending) * (0.45 + 0.55 * smoothstep(0, 0.09, this.time));
+    const ending = clamp((limit - this.delivered) / 20, 0.2, 1);
+    const radius = 0.055 * Math.sqrt(this.settings.stream * ending) * (0.45 + 0.55 * smoothstep(0, 0.09, this.time));
     const speed = Math.hypot(...DIRECTION);
     this.delivered += this.pouring ? Math.PI * radius ** 2 * speed * dt * 1000 : 0;
     const total = Math.floor((this.delivered / 1000 / dx ** 3) * PER_CELL);
@@ -366,7 +366,7 @@ export class Pour {
     const source = PLUME_SOURCE.map((p, i) => p - GLASS_ORIGIN[i]! + sway[i]!);
     const fizz = new DataView(new ArrayBuffer(32));
     fizz.setUint32(0, Math.max(total, 1), true);
-    [0.014 * bubbles, bubbleSize, plume, ...source, bubbleRise].forEach((value, i) =>
+    [0.009 * bubbles, bubbleSize, plume, ...source, bubbleRise].forEach((value, i) =>
       fizz.setFloat32(4 + i * 4, value, true),
     );
     queue.writeBuffer(this.resources.fizzSettings as GPUBuffer, 0, fizz.buffer);

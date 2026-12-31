@@ -1,5 +1,5 @@
 /*
- * The glass demo: water is poured into a tumbler. This file starts it, runs the frame loop and connects the controls:
+ * The glass demo: water is poured into a glass. It waits for Play. This file starts it, runs the frame loop and connects the controls:
  * drag to circle the glass, scroll to come closer, drag with the right button to stir. T turns the stream, R starts again, and
  * the space bar pauses.
  */
@@ -7,10 +7,29 @@
 import GUI from 'lil-gui';
 import { Gpu } from '../core/gpu';
 import { clamp } from '../core/math';
+import { sampler, showCounts } from '../basin/census';
 import { choices } from '../basin/panel';
 import { Camera, type Vec3 } from '../render/camera';
 import { GLASS_FOV, GlassPicture } from './picture';
 import { Pour, POUR_QUALITY, type PourQualityName } from './pour';
+
+/** Show how many particles of water and how many tiny bubbles there are. */
+function particleCounter({ device }: Gpu, { resources, maxParticles }: Pour): () => void {
+  const [slots, fizz] = [resources.freeSlots as GPUBuffer, resources.fizz as GPUBuffer];
+  const copy = (encoder: GPUCommandEncoder, readback: GPUBuffer) => {
+    encoder.copyBufferToBuffer(slots, 0, readback, 0, 4);
+    encoder.copyBufferToBuffer(fizz, 0, readback, 4, fizz.size);
+  };
+  return sampler(device, 4 + fizz.size, copy, (data) => {
+    // Eight numbers per bubble. The fourth is its radius, 0 in a free slot.
+    const bubbles = new Float32Array(data, 4);
+    let foam = 0;
+    for (let i = 3; i < bubbles.length; i += 8) {
+      foam += bubbles[i]! > 0 ? 1 : 0;
+    }
+    showCounts({ water: maxParticles - new Uint32Array(data, 0, 1)[0]!, foam });
+  });
+}
 
 /** Steps that may be made up for in one frame. A slower computer shows slower motion instead. */
 const MAX_STEPS = 6;
@@ -45,6 +64,7 @@ class App {
   private frameTime = 14;
   private framesAtEffort = 0;
   private inFlight = 0;
+  private readonly countParticles: () => void;
 
   constructor(
     readonly gpu: Gpu,
@@ -52,6 +72,7 @@ class App {
     readonly picture: GlassPicture,
   ) {
     this.camera.fov = GLASS_FOV;
+    this.countParticles = particleCounter(gpu, pour);
   }
 
   setPaused(paused: boolean): void {
@@ -98,6 +119,9 @@ class App {
     look.dispersion = dispersion ? wanted : 0;
     this.picture.draw(this.camera, waterMoved);
     look.dispersion = wanted;
+    if (waterMoved) {
+      this.countParticles();
+    }
   }
 
   /** Draw faster if frames keep arriving late. */
@@ -222,11 +246,11 @@ function panel(app: App, detail: PourQualityName): void {
   choices(
     gui.$children,
     'Scene',
-    ['basin', 'tap', 'glass'],
+    ['basin', 'glass'],
     'glass',
-    (name) => (name === 'basin' ? 'Basin' : name === 'tap' ? 'Water Tap' : 'Glass'),
+    (name) => (name === 'basin' ? 'Basin' : 'Glass'),
     'Switching scenes restarts the simulation.',
-    (name) => location.assign(`./${name === 'tap' ? '?scene=tap' : ''}`),
+    () => location.assign('./'),
   );
   choices(
     gui.$children,
@@ -283,7 +307,7 @@ function panel(app: App, detail: PourQualityName): void {
     'Dispersion',
     'How far glass and water bend colours apart. 1 is a little more than in life.',
   );
-  add(look, 'lamps', [0, 2, 0.05], 'Studio lights', 'Brightness of the lamps that glass and water mirror.');
+  add(look, 'light', [0.2, 2, 0.05], 'Light', 'Brightness of the room and the sun.');
   add(look, 'sparkle', [0, 2, 0.05], 'Bubble glints', 'Brightness of the points of light on the bubbles.');
   gui.onChange(() => app.requestDraw());
   gui.close();
@@ -326,7 +350,7 @@ async function start(): Promise<void> {
         app.pour.toggle();
       }
     });
-    app.setPaused(false);
+    app.setPaused(true);
     app.draw(true);
     app.ready = true;
     document.body.classList.remove('loading');

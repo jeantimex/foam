@@ -121,7 +121,7 @@ export class Picture {
         [...scene, 'tankwater', 'milk', 'watercontrols', 'wireframe', 'inspect', 'basinview'],
         [{ format: HDR }],
       ),
-      gpu.render([...foam, 'sink', 'surroundings', 'foamcontrols', 'basinfoam'], [{ format }]),
+      gpu.render([...foam, 'sink', 'surroundings', 'foamcontrols', 'film', 'basinfoam'], [{ format }]),
       gpu.render(['smooth'], [{ format }], { vs: 'vs', fs: 'fs' }),
       gpu.render([...foam, 'grains'], [{ format: HDR }], { ...sprite, depth: true }),
       gpu.render([...foam, 'rising'], [{ format: HDR, blend: add }], sprite),

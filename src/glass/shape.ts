@@ -1,5 +1,5 @@
 /*
- * The tumbler: a curve turned around the vertical axis. The solver and the renderer read the same table of distances,
+ * A straight, tall glass with a heavy foot: a curve turned around the vertical axis. The solver and the renderer read the same table of distances,
  * so water meets the glass exactly where it is drawn.
  *
  * Everything in this scene is ten times as large as in life. A glass of 11.5 cm is 1.15 m high here, and gravity stays as it
@@ -14,39 +14,40 @@ type Point = [radius: number, height: number];
 const OUTSIDE: Point[] = [
   [0, 0],
   [0.1, 0],
-  [0.168, 0.004],
-  [0.208, 0.022],
-  [0.248, 0.06],
-  [0.282, 0.11],
-  [0.312, 0.175],
-  [0.337, 0.255],
-  [0.358, 0.35],
-  [0.374, 0.47],
-  [0.38, 0.6],
-  [0.374, 0.75],
-  [0.357, 0.9],
-  [0.331, 1.03],
-  [0.303, 1.143],
+  [0.16, 0],
+  [0.2, 0],
+  [0.225, 0.001],
+  [0.24, 0.006],
+  [0.249, 0.016],
+  [0.2525, 0.032],
+  [0.2535, 0.06],
+  [0.254, 0.11],
+  [0.255, 0.2],
+  [0.2575, 0.36],
+  [0.261, 0.56],
+  [0.265, 0.78],
+  [0.2685, 0.98],
+  [0.271, 1.143],
 ];
 /** The rim is melted round. */
 const RIM: Point[] = [
-  [0.2985, 1.149],
-  [0.294, 1.143],
+  [0.267, 1.149],
+  [0.263, 1.143],
 ];
-/** The inside, from the rim down to the middle of the floor. The foot is thick, and the corner is wide. */
+/** The inside, from the rim down to the middle of the floor. The foot is thick, and the wall gets thicker towards it. */
 const INSIDE: Point[] = [
-  [0.3195, 1.03],
-  [0.344, 0.9],
-  [0.3635, 0.75],
-  [0.3685, 0.6],
-  [0.3615, 0.47],
-  [0.342, 0.37],
-  [0.32, 0.305],
-  [0.292, 0.258],
-  [0.255, 0.226],
-  [0.205, 0.207],
-  [0.13, 0.199],
-  [0, 0.196],
+  [0.2605, 1.03],
+  [0.257, 0.9],
+  [0.253, 0.75],
+  [0.2485, 0.6],
+  [0.242, 0.47],
+  [0.234, 0.37],
+  [0.226, 0.29],
+  [0.216, 0.235],
+  [0.2, 0.2],
+  [0.17, 0.175],
+  [0.12, 0.162],
+  [0, 0.158],
 ];
 
 /** Pieces between two entries. */
@@ -129,7 +130,7 @@ export function shapeTable(): Float32Array<ArrayBuffer> {
       const length = Math.hypot(...normal);
       // Below the rim the rim itself can be the nearest point, though the place is in the room.
       const [mouth, brim] = RIM.at(-1)!;
-      const inRoom = outwards >= 0 && ((r < mouth && z > brim / 2) || (z <= brim && nearest >= innerStart));
+      const inRoom = outwards >= 0 && ((r < mouth && z > brim - 0.05) || (z <= brim && nearest >= innerStart));
       table.set(
         [
           Math.sqrt(best) * (outwards < 0 ? -1 : 1),

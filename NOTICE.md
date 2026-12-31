@@ -2,8 +2,6 @@
 
 foam comes from [Intertidal](https://github.com/jeantimex/Intertidal/tree/545d225/web).
 
-The studio around the glass (`src/glass/studio.webp`) is a smaller copy of [Monochrome Studio 02](https://polyhaven.com/a/monochrome_studio_02) by Grzegorz Wronkowski, from Poly Haven, released into the public domain (CC0).
-
 MIT License
 
 Copyright (c) 2026 Yong Su (jeantimex)

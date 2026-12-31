@@ -294,7 +294,17 @@ try {
     await Promise.all([page.waitForNavigation(), choose(name)]);
     await page.waitForFunction(() => window.app?.ready, { timeout: 90000 });
   };
-  await switchScene('Water Tap');
+  // The tap is not in the menu yet. Its address opens it, and keeps the other choices.
+  const scenes = () => page.$$eval('.choices:first-of-type button', (buttons) => buttons.map((b) => b.textContent));
+  assert.ok(!(await scenes()).includes('Water Tap'));
+  assert.equal(await page.$eval('h1', (title) => title.textContent), 'Basin');
+  await page.evaluate(() => {
+    const url = new URL(location.href);
+    url.searchParams.set('scene', 'tap');
+    location.replace(url);
+  });
+  await page.waitForFunction(() => window.app?.ready && app.tank.isTap, { timeout: 90000 });
+  assert.equal(await page.$eval('h1', (title) => title.textContent), 'Water Tap');
   assert.deepEqual(await activeChoices(), ['Water Tap', 'FLIP', 'Low', '75%']);
   assert.equal(await page.evaluate(() => app.tank.isTap), true);
   await page.click('#play');

@@ -1,5 +1,5 @@
 /*
- * The shape of the tumbler for the solver and the renderer: a table of distances, made by glass/shape.ts, that is turned
+ * The shape of the glass for the solver and the renderer: a table of distances, made by glass/shape.ts, that is turned
  * around the vertical axis. Needs glassplace.wgsl.
  */
 

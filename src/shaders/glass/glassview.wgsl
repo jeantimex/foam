@@ -3,7 +3,8 @@
  * by the refractive index (Snell), a share is mirrored (Fresnel), and where it cannot leave it is mirrored completely.
  * Red, green and blue are bent by slightly different amounts, which gives edges their thin coloured lines.
  *
- * The surroundings are a photograph of a studio with its true brightness (HDRI), behind the grey sweep the glass stands on.
+ * The surroundings are those of the basin: the same room (surroundings.wgsl), the same sun, and the walnut boards of its floor
+ * (boards.wgsl).
  */
 
 struct Shot {
@@ -19,8 +20,8 @@ struct Shot {
   /// How much more blue light is bent than red, 1 as in life. 0 draws all colours with one ray.
   dispersion: f32,
   size: vec2f,
-  /// Brightness of the studio's lamps, and of the bubbles.
-  lamps: f32,
+  /// Brightness of the room and the sun, and of the bubbles.
+  light: f32,
   sparkle: f32,
 }
 
@@ -32,34 +33,24 @@ struct Fizz {
 }
 
 @group(1) @binding(0) var<uniform> shot: Shot;
-@group(1) @binding(1) var environmentTexture: texture_2d<f32>;
-@group(1) @binding(2) var wrapSampler: sampler;
+@group(1) @binding(1) var linearSampler: sampler;
 @group(1) @binding(3) var surfaceTexture: texture_3d<f32>;
 @group(1) @binding(4) var occupancyTexture: texture_3d<f32>;
-@group(1) @binding(5) var linearSampler: sampler;
 @group(1) @binding(6) var<storage, read> fizz: array<Fizz>;
 @group(1) @binding(7) var<storage, read> fizzCells: array<u32>;
 
 const PI = 3.1415927;
-/// Where the photograph shows the middle between its two strip lights, and how far to the side of it they stand, in radians.
-const PHOTO_MIDDLE = 0.595;
-const PHOTO_LAMP = 1.22;
-/// The middle of the photograph shows a third lamp, which stays out of the picture.
-const PHOTO_HIDDEN = 0.45;
-/// Where the lamps stand in this scene, and how much wider they are.
-const LAMP_LEFT = 1.95;
-const LAMP_RIGHT = 1.95;
-const LAMP_WIDER = 0.15;
-/// Makes the lamps taller.
-const LAMP_SQUEEZE = 0.62;
-/// Light of the two lamps, and of the low blue one behind the glass that colours the stream.
-const LAMP_WHITE = vec3f(0.80, 0.90, 1.00);
-const LAMP_BLUE = vec3f(0.115, 0.225, 0.40);
-/// The photograph is brighter than the picture is meant to be.
-const STUDIO_LIGHT = 0.07;
-/// Direction towards the main light, which throws the shadow.
-const KEY_LIGHT = vec3f(-0.7790, -0.3795, 0.4993);
-
+/// Cosine and sine of the angle by which the room is turned around the glass, so that its window stands to the side of the first view.
+const ROOM_TURN = vec2f(0.342, 0.940);
+/// Direction towards the sun and its light, as in daylight.wgsl, but turned with the room.
+const SUN =
+  vec3f(ROOM_TURN.x * 0.19968 - ROOM_TURN.y * 0.84865, ROOM_TURN.y * 0.19968 + ROOM_TURN.x * 0.84865, 0.48982);
+const SUNLIGHT = 2.6 * vec3f(1.0, 0.9204, 0.8288);
+/// The boards are this much larger than those around the basin. In life they would be ten times as large, like everything here, but
+/// the photograph is too coarse for that.
+const BOARD_SCALE = 4.0;
+/// Mean colour of the boards.
+const WOOD_MEAN = vec3f(0.155, 0.107, 0.076);
 const GLASS_INDEX = 1.517;
 const WATER_INDEX = 1.333;
 /// The density at which the water's surface is drawn.
@@ -79,34 +70,12 @@ const GLASS = 2u;
 
 // ---- Surroundings --------------------------------------------------------------------------------------------------
 
-fn studio(d: vec3f) -> vec3f {
-  // Angle from straight behind the glass, to the left and right. The photograph is stretched there, which moves the two strip
-  // lights closer together, to where refraction at the sides of the glass and of the stream picks them up.
-  let angle = atan2(d.x, d.y);
-  let isRight = angle > 0.0;
-  let lamp = select(LAMP_LEFT, LAMP_RIGHT, isRight);
-  let beside = abs(angle) - lamp;
-  let a = lamp + sign(beside) * max(abs(beside) - LAMP_WIDER, 0.0);
-  let stretched =
-    select(
-      PHOTO_LAMP + (a - lamp) * (PI - PHOTO_LAMP) / (PI - lamp),
-      max(a * PHOTO_LAMP / lamp, PHOTO_HIDDEN),
-      a < lamp,
-    );
-  let uv =
-    vec2f(PHOTO_MIDDLE + sign(angle) * stretched / (2.0 * PI), 0.5 - asin(clamp(d.z * LAMP_SQUEEZE, -1.0, 1.0)) / PI);
-  let light = textureSampleLevel(environmentTexture, wrapSampler, uv, 0.0).rgb * STUDIO_LIGHT;
-  // The lamps get their own colour and brightness. Walls, floor and ceiling stay as they are in the photograph.
-  let isLamp = smoothstep(0.15, 0.6, max(light.r, max(light.g, light.b))) * smoothstep(0.03, 0.10, d.z);
-  return mix(light * vec3f(0.92, 0.98, 1.08) + vec3f(0.012, 0.017, 0.021), LAMP_WHITE * shot.lamps, isLamp);
-}
-
-/// How much of the main light reaches a point of the table past the glass: soft, and never quite dark, for glass lets light through.
+/// How much of the sun reaches a point of the table past the glass: soft, and never quite dark, for glass lets light through.
 fn shadow(p: vec3f) -> f32 {
   var clear = 1.0;
   var t = 0.012;
   for (var i = 0; i < 40 && t < 2.2; i++) {
-    let q = p + KEY_LIGHT * t;
+    let q = p + SUN * t;
     // Only the outline counts, so the room for the water is closed.
     let glass = glass_at(q);
     let outline = select(glass.distance, -glass.room, glass.room > 0.0 && q.z < 1.15);
@@ -120,79 +89,49 @@ fn shadow(p: vec3f) -> f32 {
   return clear * clear * (3.0 - 2.0 * clear);
 }
 
-/// The grey sweep: one sheet that is table and background at once, a little brighter towards the upper left.
-fn sweep(d: vec3f) -> vec3f {
-  let height = d.z + 0.10 * abs(d.x);
-  let level =
-    0.0505
-      + 0.017 * smoothstep(-0.385, -0.285, height)
-      + (0.036 - 0.35 * clamp(d.x, -0.075, 0.075)) * smoothstep(-0.275, -0.165, height);
-  return level * vec3f(0.985, 0.965, 1.065);
+/// The boards of the table where a ray meets it: the walnut of the basin's floor (boards.wgsl). `d` points down.
+fn wood_seen(p: vec3f, d: vec3f) -> vec3f {
+  let q = p - d * (p.z / d.z);
+  let pixel = distance(q, shot.eye) * 2.0 * shot.tanHalf / shot.size.y / sqrt(max(-d.z, 0.05));
+  return boards(q / BOARD_SCALE, max(log2(pixel / (BOARD_SCALE * WOOD_SIZE) * 1024.0), 0.0));
 }
 
-/// Whether the ray has come through water. What stands in the dark behind the glass is seen only then: in the empty glass the
-/// thick floor would show it twice.
-var<private> soaked: bool;
-
-/// 1 between two values, with soft ends of a given width.
-fn between(low: f32, high: f32, soft: f32, x: f32) -> f32 {
-  return smoothstep(low - soft, low + soft, x) * (1.0 - smoothstep(high - soft, high + soft, x));
+/// Light of the room, see surroundings.wgsl.
+fn room(d: vec3f, blur: f32) -> vec3f {
+  let turned = vec2f(ROOM_TURN.x * d.x + ROOM_TURN.y * d.y, ROOM_TURN.x * d.y - ROOM_TURN.y * d.x);
+  return surroundings(vec3f(turned, d.z), blur);
 }
 
-/// A large, dim window behind the camera, half covered by a cloth. Only the front of the glass mirrors it. Every other side would
-/// show it once more, a little shifted.
-fn window(d: vec3f) -> vec3f {
-  // Where on the glass it is seen, -1 at its left edge and 1 at its right.
-  let u = sign(d.x) * cos(0.5 * abs(atan2(d.x, d.y)));
-  let sill = -0.30 - 0.20 * exp(-pow((u + 0.32) / 0.22, 2.0)) - 0.32 * smoothstep(0.1, 0.65, u);
-  let folds = 0.42 + 0.30 * between(-0.62, -0.18, 0.08, u) + 0.12 * between(0.40, 0.62, 0.08, u) + 0.04 * sin(41.0 * u);
-  let open =
-    smoothstep(sill - 0.05, sill + 0.08, d.z) * (1.0 - smoothstep(0.15, 0.6, d.z)) * between(-0.85, 0.82, 0.1, u);
-  return shot.lamps * open * folds * vec3f(1.0, 0.97, 0.98);
+/// Light from a direction, for a ray that has left the glass at `p`. `wood` is the colour of the table there.
+fn scene(p: vec3f, d: vec3f, wood: vec3f) -> vec3f {
+  if (d.z >= -1e-4) {
+    return shot.light * room(d, 0.0);
+  }
+  let q = p - d * (p.z / d.z);
+  let distance = length(q.xy);
+  // In the smallest picture but one, the upper row is everything above the horizon.
+  let level = f32(textureNumLevels(environmentTexture) - 2u);
+  var sky = PI * textureSampleLevel(environmentTexture, wrapSampler, vec2f(0.5, 0.25), level).rgb;
+  var lit = 1.0;
+  if (distance < 3.0) {
+    // Glass lets most of the light through. Close under the foot little light from the room gets in either.
+    lit = mix(0.45, 1.0, shadow(vec3f(q.xy, 0.0)));
+    sky *= mix(0.55, 1.0, smoothstep(0.0, 0.10, distance - 0.225));
+  }
+  // The lacquer mirrors the room, blurred (Karis 2014, roughness 0.5).
+  let a = min(0.25, exp2(9.28 * d.z)) * 0.5 + 0.0288;
+  let share = 0.0337 * (0.754 - 1.04 * a) + 1.04 * a - 0.029;
+  let sheen = share * room(d * vec3f(1, 1, -1), 5.0);
+  return shot.light * (wood * (sky + SUNLIGHT * SUN.z * lit) / PI + sheen);
 }
 
-/// Light from a direction, for a ray that has left the glass at `p`.
-fn scene(p: vec3f, d: vec3f) -> vec3f {
-  // Radians to the right of straight behind the glass.
-  let angle = atan2(d.x, d.y);
-  let blue = LAMP_BLUE * shot.lamps * between(0.17, 0.52, 0.05, angle) * between(-0.10, 0.045, 0.03, d.z);
+/// The same with the grain of the table, for the rays that make up most of the picture. The others add only a faint reflection or a
+/// tiny bubble, where grain cannot be made out, and looking it up would slow the picture down.
+fn scene_in_full(p: vec3f, d: vec3f) -> vec3f {
   if (d.z < -1e-4) {
-    // The table.
-    let t = -p.z / d.z;
-    let q = p + d * max(t, 0.0);
-    let distance = length(q.xy);
-    // Far to the sides the sheet ends, and only the lamps shine in the table.
-    let far = smoothstep(0.8, 2.6, distance) * smoothstep(0.75, 1.35, abs(angle));
-    var light = sweep(vec3f(d.x, d.y, max(d.z, -0.5)));
-    light = mix(light, vec3f(0.010, 0.012, 0.014), far);
-    let low = smoothstep(-0.62, -0.25, d.z) * smoothstep(0.6, 1.6, distance);
-    let streak = exp(-pow((angle + 0.60) / 0.048, 2.0)) + 0.22 * between(-1.15, -0.62, 0.06, angle);
-    let edge = 0.15 * between(0.80, 1.30, 0.12, angle);
-    light += shot.lamps * low * (0.62 * streak + edge) * LAMP_WHITE;
-    if (distance < 3.0) {
-      let lit = shadow(vec3f(q.xy, 0.0));
-      // Close under the foot no light from the room gets in either. And right behind the glass, where only rays through it look.
-      let foot = smoothstep(0.0, 0.08, distance - 0.17);
-      let behind =
-        select(0.0, 1.0 - smoothstep(0.45, 1.15, length((q.xy - vec2f(0, 0.76)) / vec2f(0.50, 0.42))), soaked);
-      light *= mix(0.55, 1.0, lit) * mix(0.62, 1.0, foot) * (1.0 - 0.70 * behind);
-    }
-    // Steeply back towards the viewer it is dark, but for one streak: this is what the calm water mirrors from below.
-    let back = smoothstep(0.10, 0.34, -d.y) * smoothstep(0.35, 0.6, -d.z);
-    light = mix(light, vec3f(0.006), back);
-    light += shot.lamps * 0.30 * LAMP_WHITE * exp(-pow((angle + 1.95) / 0.20, 2.0)) * smoothstep(0.6, 0.8, -d.z);
-    return light + blue;
+    return scene(p, d, wood_seen(p, d));
   }
-  // The sweep hangs behind the glass, brighter higher up. Around and above it is the studio.
-  let wall = (1.0 - smoothstep(0.52, 0.80, abs(angle))) * (1.0 - smoothstep(0.55, 0.85, d.z));
-  let hung =
-    sweep(vec3f(d.xy, 0.0))
-      + vec3f(0.058, 0.054, 0.056) * smoothstep(0.02, 0.35, d.z)
-      + 0.30 * shot.lamps * exp(-pow((angle + 0.50) / 0.07, 2.0)) * between(0.10, 0.40, 0.06, d.z);
-  if (wall >= 1.0) {
-    return hung + blue;
-  }
-  return mix(studio(d), hung, wall) + blue;
+  return scene(p, d, WOOD_MEAN);
 }
 
 // ---- Water ---------------------------------------------------------------------------------------------------------
@@ -346,7 +285,7 @@ fn mirrored(cosine: f32, ratio: f32) -> f32 {
 /// Light from the bubbles along a piece of a ray through water. rgb: their light, a: the share that passes between them.
 ///
 /// Each is a ball of air. Near its edge light is mirrored completely, because it cannot get from water into air at a flat
-/// angle, and the middle spreads what lies behind. So a bubble shows the lamps of the studio as glints on a dark ring.
+/// angle, and the middle spreads what lies behind. So a bubble shows the window of the room as glints on a dark ring.
 fn fizz_light(p: vec3f, d: vec3f, distance: f32, pixel: f32) -> vec4f {
   let origin = p - TANK_ORIGIN;
   let inverse = 1.0 / select(d, vec3f(1e-7), abs(d) < vec3f(1e-7));
@@ -381,15 +320,15 @@ fn fizz_light(p: vec3f, d: vec3f, distance: f32, pixel: f32) -> vec4f {
         let n0 = side * q - d * sqrt(1.0 - q * q);
         let mirror = reflect(d, n0);
         let at = p + d * along;
-        var color = scene(at, mirror);
+        var color = scene(at, mirror, WOOD_MEAN);
         if (q < 0.75) {
           let share = mirrored(sqrt(1.0 - q * q), 1.0 / WATER_INDEX);
           let turn = 2.0 * (asin(WATER_INDEX * q) - asin(q));
           let through = normalize(d * cos(turn) + side * sin(turn));
-          color = mix(scene(at, through), color, share);
+          color = mix(scene(at, through, WOOD_MEAN), color, share);
         }
-        // The lamps themselves are far smaller than a pixel in here. They add a glint on the side of the light, and one across it.
-        let facing = dot(n0, normalize(KEY_LIGHT - d));
+        // The sun is far smaller than a pixel in here. It adds a glint on the side of the light, and one across it.
+        let facing = dot(n0, normalize(SUN - d));
         let glint =
           smoothstep(0.80, 0.97, facing) * 1.5 + smoothstep(
             0.90,
@@ -429,7 +368,6 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
   var p = start;
   var d = direction;
   var medium = AIR;
-  soaked = false;
   var light = vec3f(0);
   var passes = vec3f(1);
   for (var i = 0; i < most; i++) {
@@ -449,17 +387,16 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
         let pixel = shot.tanHalf * 2.0 / shot.size.y * distance(p, shot.eye) * 1.1;
         let bubbles = fizz_light(p, d, hit.distance, pixel);
         light += passes * bubbles.rgb;
-        soaked = true;
         passes *= bubbles.a * exp(-hit.distance * vec3f(0.15, 0.07, 0.03));
       }
       if (hit.kind == 0u) {
-        return light + passes * scene(p, d);
+        break;
       }
       p += d * hit.distance;
       if (hit.kind == 1u) {
         normal = glass_at(p).normal;
-        // The round rim gathers the dark ceiling into a thin line.
-        passes *= mix(1.0, 0.3, smoothstep(1.1440, 1.1485, p.z));
+        // The round rim is thinner than a pixel. A little darker, it stays one line.
+        passes *= mix(1.0, 0.5, smoothstep(1.1440, 1.1485, p.z));
       } else {
         // Folded water is seen through many layers, and gets bluer with each.
         if (i > 3) {
@@ -483,15 +420,7 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
       p += normal * 4e-4;
     } else {
       // The mirrored share goes straight to the surroundings. Following it too would double the rays at every boundary.
-      var seen = scene(p, mirror);
-      if (i == 0 && next == GLASS) {
-        seen += window(mirror);
-      }
-      if (next == GLASS || medium == GLASS) {
-        // The lamps are flagged off from the walls of the glass, so there only glancing light shows them.
-        seen = min(seen, vec3f(mix(0.10, 1.0, smoothstep(0.10, 0.5, share))) + window(mirror) * f32(i == 0));
-      }
-      light += passes * share * seen;
+      light += passes * share * scene(p, mirror, WOOD_MEAN);
       passes *= 1.0 - share;
       d = normalize(d / ratio + normal * (cosine / ratio - sqrt(1.0 - (1.0 - cosine * cosine) / (ratio * ratio))));
       p -= normal * 4e-4;
@@ -501,7 +430,7 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
       return light;
     }
   }
-  return light + passes * scene(p, d);
+  return light + passes * scene_in_full(p, d);
 }
 
 /// Light along a ray, with each colour bent on its own.
@@ -526,7 +455,7 @@ fn look(d: vec3f) -> vec3f {
       return bent(shot.eye, d, 16);
     }
   }
-  var light = scene(shot.eye, d);
+  var light = scene_in_full(shot.eye, d);
   if (d.z < -1e-4) {
     // The table is a little glossy, and mirrors the glass faintly.
     let q = shot.eye + d * (-shot.eye.z / d.z);
@@ -544,12 +473,6 @@ fn look(d: vec3f) -> vec3f {
   return light;
 }
 
-/// Bright light rolls off softly instead of being cut, then gamma.
-fn develop(light: vec3f) -> vec3f {
-  let c = select(light, 0.6 + 0.4 * (1.0 - exp(-(light - 0.6) / 0.4)), light > vec3f(0.6));
-  return select(1.055 * pow(max(c, vec3f(0)), vec3f(1.0 / 2.4)) - 0.055, 12.92 * c, c <= vec3f(0.0031308));
-}
-
 @fragment
 fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   var sum = vec3f(0);
@@ -558,7 +481,8 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     let shift = select(vec2f(0), vec2f(0.25, -0.25) * f32(2 * i - 1), samples > 1);
     let uv = (pixel.xy + shift) / shot.size * vec2f(2, -2) + vec2f(-1, 1);
     let d = normalize(shot.forward + shot.tanHalf * (uv.x * shot.aspect * shot.right + uv.y * shot.up));
-    sum += develop(look(d));
+    let light = look(d);
+    sum += vec3f(develop(light.r), develop(light.g), develop(light.b));
   }
   // A trace of noise hides steps in the dark, smooth background.
   let noise = hash1(u32(pixel.x) + u32(pixel.y) * 8192u) - 0.5;

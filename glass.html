@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- The glass demo: water is poured into a tumbler. Everything on this page is made by src/glass/main.ts. -->
+<!-- The glass demo: water is poured into a glass. Everything on this page is made by src/glass/main.ts. -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -29,8 +29,16 @@
       ><span><span class="owner">jeantimex/</span>foam</span>
     </a>
 
+    <section id="census" aria-label="Live particle count">
+      <p><span id="total">0</span> particles</p>
+      <ul>
+        <li class="water"><span id="n-water">0</span> water</li>
+        <li class="foam"><span id="n-foam">0</span> bubbles</li>
+      </ul>
+    </section>
+
     <div id="playback" role="group" aria-label="Playback">
-      <button id="play" type="button" aria-label="Pause" title="Pause (Space)">
+      <button id="play" class="paused" type="button" aria-label="Play" title="Play (Space)">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5z" />
           <path class="play" d="M6 3v18l15-9z" />
@@ -52,7 +60,7 @@
     </div>
 
     <div id="status">
-      <h1>Foam</h1>
+      <h1>Glass</h1>
       <p id="message" role="status">pouring a glass of water in WebGPU</p>
       <div class="track"><div id="bar"></div></div>
     </div>

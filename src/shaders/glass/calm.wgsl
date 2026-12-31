@@ -1,6 +1,6 @@
 /*
  * Lets the drawn surface in the glass come to rest, as still.wgsl does in the basin: the calmer the water, the more its surface
- * is drawn towards the mean height around it. Here the room is round and wider in the middle, so heights are found from
+ * is drawn towards the mean height around it. Here the room is round, so heights are found from
  * above, and columns that run into the glass are left out of the mean.
  *
  * When:   once per drawn frame, after the smoothing passes: measure, blur_x, blur_y, flatten.
@@ -18,8 +18,8 @@ const EDGE = 0.27;
 /// Most columns along one side.
 const SIDE = 192u;
 /// Radius of the inside of the glass at its widest, and heights between which the surface is looked for, in scene coordinates.
-const ROOM_RADIUS = 0.372;
-const ROOM_LOW = 0.26;
+const ROOM_RADIUS = 0.268;
+const ROOM_LOW = 0.2;
 const ROOM_HIGH = 1.16;
 
 struct Stillness {

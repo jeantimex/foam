@@ -6,9 +6,9 @@ Foam is a real-time WebGPU simulation of the bubbles that form when a stream hit
 
 [![A stream falls into the steel basin beside a ribbon of foam, with live particle counts in the upper right](docs/images/hero.png)](https://jeantimex.github.io/foam/)
 
-## Compare the two scenes
+## Water Tap, a scene in progress
 
-Open the gear and choose **Scene**. **Basin** starts empty and feeds water down a chute. **Water Tap** starts with a shallow pool in the same basin. A brushed steel faucet sends a round jet directly into the water. Switching scenes reloads the simulation. Press Play to follow the camera down to the impact, or open the demo with `?scene=tap`.
+This scene is not ready yet, so the menu does not list it. Open the demo with `?scene=tap` to try it. **Basin** starts empty and feeds water down a chute. **Water Tap** starts with a shallow pool in the same basin. A brushed steel faucet sends a round jet directly into the water. Press Play to follow the camera down to the impact.
 
 For a controlled comparison, keep **Jet speed** at 1.65 m/s and **Jet radius** at 0.038 m. Try **Aeration** at 0, then at 0.8. A clear jet can still trap air on impact. The cloudy jet also releases bubbles around the impact point, where small caps collect and merge. Watch the leading edge of the cluster for larger, transparent bubbles.
 
@@ -24,11 +24,11 @@ The workflow below describes Basin. Water Tap allows detached caps to survive aw
 
 ## Pour a glass of water
 
-**Glass** ([glass.html](glass.html)) pours water into a tumbler, in slow motion. The same liquid solver fills it, and everything is ten times as large as in life, which makes water move about three times slower. A stream drags fine bubbles under. They follow the currents, rise and gather at the waterline, and a last thread comes loose from the foot of the glass.
+Open the gear and choose **Glass** under **Scene**, or open [glass.html](glass.html), and press Play. Water pours into a tall glass with a heavy foot, in slow motion. The same liquid solver fills it, and everything is ten times as large as in life, which makes water move about three times slower. A stream drags fine bubbles under. They follow the currents, rise and gather at the waterline, and a last thread comes loose from the foot of the glass.
 
 - [fizz.wgsl](src/shaders/glass/fizz.wgsl) creates bubbles where fast water plunges into slower water, carries them and lets them burst.
-- [glassview.wgsl](src/shaders/glass/glassview.wgsl) follows each ray through air, glass and water with refraction, Fresnel reflection, total internal reflection and dispersion. Only totally reflected light is followed further. A partly mirrored ray shows the studio directly.
-- The studio is a [CC0 photograph with its true brightness](NOTICE.md). The grey backdrop, a blue lamp behind the glass and a dim window were added by hand to resemble a filmed glass, and the photograph's lamps were moved.
+- [glassview.wgsl](src/shaders/glass/glassview.wgsl) follows each ray through air, glass and water with refraction, Fresnel reflection, total internal reflection and dispersion. Only totally reflected light is followed further. A partly mirrored ray shows the room directly.
+- The room, the sun and the walnut boards are those of Basin ([surroundings.wgsl](src/shaders/basin/surroundings.wgsl), [boards.wgsl](src/shaders/basin/boards.wgsl)). The boards are enlarged four times, and the room is turned so that its window stands to the left.
 
 Press **T** to turn the stream on or off, **R** to start again, and drag with the right button to stir.
 

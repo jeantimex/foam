@@ -247,6 +247,10 @@ class App {
 }
 
 async function start(): Promise<void> {
+  const isTap = query.get('scene') === 'tap';
+  if (isTap) {
+    element('scene-name').textContent = 'Water Tap';
+  }
   const message = element('message');
   try {
     const gpu = await Gpu.create();
@@ -264,7 +268,6 @@ async function start(): Promise<void> {
     if (!detail) {
       throw new Error('This GPU cannot allocate the water grid. Try a device with larger WebGPU buffers.');
     }
-    const isTap = query.get('scene') === 'tap';
     const tank = Tank.create(gpu, TANK_QUALITY[detail], solver === 'flip' || solver === 'pic' ? solver : 'apic', isTap);
     const picture = await Picture.create(gpu, tank, canvas, isTap);
     const app = new App(gpu, await tank, picture);

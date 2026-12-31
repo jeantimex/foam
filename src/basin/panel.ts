@@ -122,7 +122,8 @@ export function basinPanel(
   choices(
     gui.$children,
     'Scene',
-    ['basin', 'tap', 'glass'],
+    // The tap is not ready yet: only ?scene=tap opens it.
+    isTap ? ['basin', 'tap', 'glass'] : ['basin', 'glass'],
     isTap ? 'tap' : 'basin',
     (name) => ({ basin: 'Basin', tap: 'Water Tap', glass: 'Glass' })[name]!,
     'Switching scenes restarts the simulation.',
