@@ -2,13 +2,6 @@
  * Sorts the tiny bubbles into a coarse grid, so that a ray through the water only looks at those on its way. A bubble is
  * entered in every cell it touches.
  */
-struct Fizz {
-  position: vec3f,
-  radius: f32,
-  velocity: vec3f,
-  life: f32,
-}
-
 @group(0) @binding(1) var<storage, read> fizz: array<Fizz>;
 /// Per cell the number of bubbles, then their slots. Zeroed before.
 @group(0) @binding(2) var<storage, read_write> fizzCells: array<atomic<u32>>;

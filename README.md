@@ -1,6 +1,6 @@
 # Foam
 
-**[Open the live demo](https://jeantimex.github.io/foam/) · [View on GitHub](https://github.com/jeantimex/foam) · [Follow a bubble](#how-foam-forms) · [Tune the simulation](#parameter-guide) · [Run locally](#run-locally)**
+**[Open the live demo](https://jeantimex.github.io/foam/) · [View on GitHub](https://github.com/jeantimex/foam) · [Compare the scenes](#compare-basin-and-glass) · [Follow a bubble](#how-foam-forms) · [Tune the simulation](#parameter-guide) · [Run locally](#run-locally)**
 
 Foam is a real-time WebGPU simulation of the bubbles that form when a stream hits a pool. Watch the point of impact, then follow the white streaks downstream. The water turns white almost immediately. The larger, clear bubbles often appear later, away from the strongest part of the jet.
 
@@ -46,7 +46,9 @@ Basin grows large caps and white foam. The glass shows only fine, separate bubbl
 2. **Large bubbles do not stay.** They rise quickly and are gone within a moment. Small ones rise so slowly that the currents carry them all through the glass, so these are the ones you see.
 3. **Clean water makes no foam.** Soap, protein or dirt keeps the thin film around a bubble from draining. Without them a bubble bursts soon after it reaches the surface, before caps can crowd together, merge and grow.
 
-The scene builds in this result instead of deriving it. Bubbles are born with a radius of 1.7–4.2 mm, which is 0.17–0.42 mm in a glass of real size, and most are near the lower end. They do not merge, and at the surface they burst within seconds instead of joining a film. The solver does not simulate air, so a large pocket under the splash simply closes. Basin assumes water that holds foam: its bubbles gather in dense patches, support each other and merge ([how foam forms](#how-foam-forms)).
+The scene builds in a part of this instead of deriving it. Bubbles are born with a radius of 1.7–4.2 mm, which is 0.17–0.42 mm in a glass of real size, and most are near the lower end. At the surface they burst within seconds instead of joining a film. The solver does not simulate air, so a large pocket under the splash simply closes. Basin assumes water that holds foam: its bubbles gather in dense patches, support each other and merge ([how foam forms](#how-foam-forms)).
+
+Bubbles in the glass can merge too. When two touch, they may become one that holds the gas of both, and it rises faster ([fizzmerge.wgsl](src/shaders/glass/fizzmerge.wgsl)). Nothing pulls them together, and there are only about two thousand in the whole glass, so they seldom meet and most stay tiny. **Merging** sets how readily they join when they do.
 
 ### Settings of the glass
 
@@ -58,11 +60,45 @@ Each row changes one setting and leaves the others at their defaults.
 | **Fill height**<br>0.4–1.05 | ![Glass filled less than half](docs/images/glass/fill-low.jpg)<br>0.5 | ![Glass filled to the default height](docs/images/glass/settled.jpg)<br>0.94 | ![Glass filled almost to the rim](docs/images/glass/fill-high.jpg)<br>1.05 | Height of the water at rest at which the stream stops, in metres of the enlarged scene. The rim is at 1.15. |
 | **Tiny bubbles**<br>0–2 | ![Splash without bubbles](docs/images/glass/bubbles-low.jpg)<br>0 | ![Default number of bubbles](docs/images/glass/default.jpg)<br>1 | ![Dense cloud of bubbles](docs/images/glass/bubbles-high.jpg)<br>2 | How readily air is dragged under. At 0 the water stays clear. |
 | **Bubble size**<br>0.5–2 | ![Very fine bubbles](docs/images/glass/size-low.jpg)<br>0.5 | ![Default bubbles](docs/images/glass/default.jpg)<br>1 | ![Bubbles of twice the size](docs/images/glass/size-high.jpg)<br>2 | Radius of bubbles born from now on. Larger ones also rise faster. |
+| **Merging**<br>0–10 | ![Only tiny bubbles](docs/images/glass/merging-low.jpg)<br>0 | ![Tiny bubbles and a few larger ones](docs/images/glass/merging-default.jpg)<br>1 | ![Fewer bubbles, and more large ones](docs/images/glass/merging-high.jpg)<br>10 | How readily bubbles that touch become one. At 0 they all keep the size they were born with. |
 | **Rise speed**<br>0.2–3 | ![Many bubbles still hang in the water](docs/images/glass/rise-low.jpg)<br>0.2 | ![Some bubbles are left](docs/images/glass/rise-default.jpg)<br>1 | ![Hardly any bubbles are left](docs/images/glass/rise-high.jpg)<br>3 | How fast bubbles rise through the water. The pictures show the end of the stream: slow bubbles still hang in the water, and fast ones have left. |
 | **Dispersion**<br>0–4 | ![Foot of the glass without coloured edges](docs/images/glass/dispersion-low.jpg)<br>0 | ![Foot of the glass with faint coloured edges](docs/images/glass/dispersion-default.jpg)<br>1 | ![Foot of the glass with wide rainbows](docs/images/glass/dispersion-high.jpg)<br>4 | How far glass and water bend colours apart. Look at the edges in the foot. |
 | **Light**<br>0.2–2 | ![Dark scene](docs/images/glass/light-low.jpg)<br>0.4 | ![Default light](docs/images/glass/default.jpg)<br>1 | ![Bright scene](docs/images/glass/light-high.jpg)<br>1.8 | Brightness of the room and the sun. |
 
 Two more settings have no picture. **Speed** (0.1–1.5, default 1) changes the pace of time, and **Bubble glints** (0–2, default 1) the points of light on the bubbles. **Detail** sets the grid and the number of particles, and reloads the scene. **Resolution** sets the sharpness of the picture. The pictures use High.
+
+## Compare Basin and Glass
+
+Both scenes use the same water solver, and in both, air enters where fast water plunges into slower water. They differ in what happens to that air afterwards. So first choose the scene whose bubbles behave as you need, then adjust its settings.
+
+| | Basin | Glass |
+| --- | --- | --- |
+| **Stands for** | Water that holds foam | Clean water |
+| **What you look at** | The surface, from above | The water, from the side |
+| **Bubbles start as** | Fine white foam. Where it is dense, clear caps of 1–1.4 mm radius open in it | Single bubbles of 1.7–4.2 mm radius, in a scene ten times as large as life |
+| **At the surface** | They crowd into patches that hold together and shelter the caps in them | Each floats alone and bursts within seconds |
+| **Merging needs** | Contact, dense foam around the pair, and a current that presses them together | Contact, and some luck |
+| **Largest radius** | 8.5 mm | 14 mm by merging |
+| **Code** | [plunge.wgsl](src/shaders/basin/plunge.wgsl), [packing.wgsl](src/shaders/basin/packing.wgsl), [diffuse.wgsl](src/shaders/whitewater/diffuse.wgsl) | [fizz.wgsl](src/shaders/glass/fizz.wgsl), [fizzmerge.wgsl](src/shaders/glass/fizzmerge.wgsl) |
+
+### Settings for the result you want
+
+Each row lists every setting that differs from the defaults. To repeat one, set the values, then press **R**. The pictures use High detail and show Basin after 14 seconds and Glass after 4.2 seconds, unless noted. Basin is seen from closer than its own camera shows it.
+
+| Goal | Basin | Glass | Why it works |
+| --- | --- | --- | --- |
+| **Defaults** | ![White foam patches with clear caps of many sizes](docs/images/compare/basin-default.jpg) | ![Many tiny separate bubbles in the glass](docs/images/compare/glass-default.jpg) | The same kind of plunge gives a foam raft in one scene and loose bubbles in the other, because only Basin lets bubbles support each other. |
+| **Clear water** | ![Clear pool without foam](docs/images/compare/basin-clear.jpg)<br>Air entrainment 0 | ![Clear water without bubbles](docs/images/compare/glass-clear.jpg)<br>Tiny bubbles 0 | No air enters. The water moves exactly as before, because bubbles do not push it in either scene. |
+| **Only fine bubbles** | ![White foam without clear caps](docs/images/compare/basin-fine.jpg)<br>New bubbles 0 | ![Fine mist of very small bubbles](docs/images/compare/glass-fine.jpg)<br>Bubble size 0.5, Merging 0 | In Basin the large bubbles are caps that open in the foam, so stop new caps and the white film stays. In Glass the size at birth decides, and without merging nothing grows. |
+| **Larger bubbles** | ![Foam with large clear caps](docs/images/compare/basin-large.jpg)<br>Merge rate 3, Large bubble growth 8 | ![Fewer bubbles, some of them large](docs/images/compare/glass-large.jpg)<br>Bubble size 1.5, Merging 10 | Basin's foam keeps caps pressed together, so a higher merge rate has much to work on. In Glass bubbles seldom meet. Merging alone changes few of them, so start with larger ones. |
+| **Bubbles that stay longer** | Default after 20 s<br>![Thin remains of foam](docs/images/compare/basin-default-late.jpg)<br>Surface life 4, Underwater life 4<br>![Broad foam patches remain](docs/images/compare/basin-lasting-late.jpg) | Default after 6.5 s<br>![Few bubbles are left](docs/images/compare/glass-default-late.jpg)<br>Rise speed 0.2<br>![More bubbles still hang in the water](docs/images/compare/glass-lasting-late.jpg) | Basin's foam ends by ageing, so give it more life. Bubbles in Glass do not age under water. They end at the surface, so make them arrive later. |
+| **As close as it gets to the other scene** | ![Pool with hardly any foam](docs/images/compare/basin-other.jpg)<br>Air entrainment 0.1, Surface life 0.1, New bubbles 0 | ![Glass crowded with large bubbles, but without foam](docs/images/compare/glass-other.jpg)<br>Tiny bubbles 2, Bubble size 2, Merging 10 | Basin can lose its foam like clean water, but does not show single bubbles below. Glass can be crowded with bubbles, but no setting makes foam: its bubbles do not hold together at the surface. |
+
+### When no setting is enough
+
+- **Foam on the glass**, as on beer or soap water, needs Basin's rules at the surface: bubbles that push each other apart, hold together and live longer in a crowd. Lengthening the life at the surface in [fizz.wgsl](src/shaders/glass/fizz.wgsl) would only leave more loose bubbles floating there.
+- **Other sizes at birth** in Glass are set by `SMALLEST` and `LARGEST` in [fizz.wgsl](src/shaders/glass/fizz.wgsl). **Bubble size** scales both.
+- **A higher limit for growth** is `LIMIT` in [fizzmerge.wgsl](src/shaders/glass/fizzmerge.wgsl) for Glass. In Basin a cap must also have dense foam around it ([how a visible bubble grows](#4-how-a-visible-bubble-grows)).
 
 ## The idea
 

@@ -288,6 +288,13 @@ function panel(app: App, detail: PourQualityName): void {
     'Lower values let the water carry bubbles around for longer.',
   );
   add(
+    settings,
+    'merging',
+    [0, 10, 0.1],
+    'Merging',
+    'How readily bubbles that touch become one. At 0 they all stay tiny. Larger bubbles rise faster.',
+  );
+  add(
     look,
     'dispersion',
     [0, 4, 0.1],

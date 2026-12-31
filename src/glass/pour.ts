@@ -54,6 +54,8 @@ const STILL_SIDE = 192;
 /** Cells of the grid of bubbles and entries of each, as in fizzgrid.wgsl. */
 const FIZZ_CELLS = 56 * 46 * 64;
 const FIZZ_ENTRIES = 8;
+/** Buckets in which bubbles look for a partner to merge with. */
+const FIZZ_BUCKETS = 16384;
 
 // Bytes per element, and places in the parameter block: see common.wgsl.
 const PARTICLE_ROW = 65536;
@@ -82,6 +84,8 @@ export class Pour {
     bubbles: 1,
     bubbleSize: 1,
     bubbleRise: 1,
+    /** How readily two bubbles that touch become one. */
+    merging: 1,
   };
 
   readonly gridSize: Vec3;
@@ -160,7 +164,7 @@ export class Pour {
     const binGroups = Math.ceil(this.binCount / 256);
     resources.params = gpu.uniform('params', PARAMS_BYTES);
     resources.jet = gpu.uniform('jet', 48);
-    resources.fizzSettings = gpu.uniform('fizzSettings', 16);
+    resources.fizzSettings = gpu.uniform('fizzSettings', 32);
     resources.waterControls = gpu.uniform('waterControls', 32);
     // Tint, transparency and reflections are not used here. Then no FLIP, drag along walls, and drag of thin films.
     queue.writeBuffer(resources.waterControls, 0, new Float32Array([1, 1, 1, 1, 1, -1, 0.3, 1]));
@@ -197,6 +201,7 @@ export class Pour {
       blockList: blocks * 4,
       fizz: this.quality.bubbles * FIZZ_BYTES,
       fizzCells: FIZZ_CELLS * FIZZ_ENTRIES * 4,
+      fizzPairs: FIZZ_BUCKETS * 2 * 4,
       ...(gpu.directSurface ? {} : { packedSurface: voxels * 2 }),
     };
     for (const [name, bytes] of Object.entries(sizes)) {
@@ -253,8 +258,10 @@ export class Pour {
       pressureSweep: compile(['matrixlists', 'sor']),
       applyPressure: compile(['tile', 'freesurface', 'project']),
       transfer: compile(['glassplace', 'solid', 'watercontrols', 'transfer']),
-      moveFizz: compile(['gather', 'solid', 'fizz']),
-      fizzCells: compile(['fizzgrid', 'fizzcells']),
+      moveFizz: compile(['gather', 'solid', 'fizzrecords', 'fizz']),
+      pairFizz: compile(['fizzrecords', 'fizzmerge'], 'pair'),
+      mergeFizz: compile(['fizzrecords', 'fizzmerge'], 'merge'),
+      fizzCells: compile(['fizzrecords', 'fizzgrid', 'fizzcells']),
       ribbon: compile(['ribbon']),
       splat: compile(['splat']),
       listBlocks: compile(['blocks']),
@@ -303,6 +310,7 @@ export class Pour {
       'velocityBefore',
       'tilesBefore',
       'fizz',
+      'fizzPairs',
     ]) {
       encoder.clearBuffer(this.resources[name] as GPUBuffer);
     }
@@ -354,10 +362,10 @@ export class Pour {
     queue.writeBuffer(this.resources.jet as GPUBuffer, 0, jet.buffer);
     this.emitted = total;
 
-    const { bubbles, bubbleSize, bubbleRise } = this.settings;
-    const fizz = new DataView(new ArrayBuffer(16));
+    const { bubbles, bubbleSize, bubbleRise, merging } = this.settings;
+    const fizz = new DataView(new ArrayBuffer(32));
     fizz.setUint32(0, Math.max(total, 1), true);
-    [0.009 * bubbles, bubbleSize, bubbleRise].forEach((value, i) => fizz.setFloat32(4 + i * 4, value, true));
+    [0.009 * bubbles, bubbleSize, bubbleRise, merging].forEach((value, i) => fizz.setFloat32(4 + i * 4, value, true));
     queue.writeBuffer(this.resources.fizzSettings as GPUBuffer, 0, fizz.buffer);
     return added;
   }
@@ -422,6 +430,10 @@ export class Pour {
     runOnTiles('applyPressure');
     run('transfer', allParticles);
     run('moveFizz', linear(this.quality.bubbles));
+    if (this.settings.merging > 0) {
+      run('pairFizz', linear(this.quality.bubbles));
+      run('mergeFizz', linear(FIZZ_BUCKETS));
+    }
     pass.end();
     gpu.device.queue.submit([encoder.finish()]);
     this.steps++;

@@ -8,26 +8,6 @@
  * When:   every step, after the liquid particles have moved. One bubble per invocation.
  */
 
-/// 32 bytes. A radius of 0 marks a free slot.
-struct Fizz {
-  position: vec3f, // metres from the corner of the grid
-  radius: f32, // metres
-  velocity: vec3f, // m/s
-  /// Seconds left at the surface. Under water it does not run out. Negative while the bubble sticks to the glass.
-  life: f32,
-}
-
-struct FizzSettings {
-  /// Particles in use, about.
-  water: u32,
-  /// Chance of a birth in a hard plunge.
-  births: f32,
-  /// Size of all bubbles, 1 as in the panel's default.
-  size: f32,
-  /// Speed at which they rise, 1 as in the panel's default.
-  rise: f32,
-}
-
 @group(0) @binding(1) var<storage, read> particles: array<Particle>;
 @group(0) @binding(2) var<storage, read> motions: array<Motion>;
 @group(0) @binding(3) var<storage, read> fillLevels: array<f32>;
@@ -41,6 +21,8 @@ struct FizzSettings {
 /// Radius in metres: most are near the lower end. A tenth of that in life, so 0.17 to 0.42 mm.
 const SMALLEST = 0.0017;
 const LARGEST = 0.0042;
+/// Speed in m/s that no bubble exceeds by itself, however large.
+const FASTEST = 0.8;
 /// The water's surface, as a fill level.
 const SURFACE = 0.5;
 
@@ -123,7 +105,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       0.12,
       smoothstep(0.05, 0.4, length(water)),
     );
-  let rise = fizzSettings.rise * (0.12 + 0.32 * relative);
+  let rise = fizzSettings.rise * min(0.12 + 0.32 * relative, FASTEST);
   var goal = water + wander + vec3f(0, 0, rise);
   if (fill < SURFACE) {
     // Out of the water: it floats on it, so it sinks back at once.

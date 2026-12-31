@@ -69,6 +69,7 @@ export class GlassPicture {
           'grid',
           'glassplace',
           'glassshape',
+          'fizzrecords',
           'fizzgrid',
           'surroundings',
           'boards',

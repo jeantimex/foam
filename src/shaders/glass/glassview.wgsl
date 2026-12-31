@@ -25,13 +25,6 @@ struct Shot {
   sparkle: f32,
 }
 
-struct Fizz {
-  position: vec3f,
-  radius: f32,
-  velocity: vec3f,
-  life: f32,
-}
-
 @group(1) @binding(0) var<uniform> shot: Shot;
 @group(1) @binding(1) var linearSampler: sampler;
 @group(1) @binding(3) var surfaceTexture: texture_3d<f32>;

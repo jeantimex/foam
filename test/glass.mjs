@@ -60,6 +60,43 @@ try {
   assert.ok(settled.outside < 20, 'the glass does not leak');
   assert.ok(settled.bubbles < busiest.bubbles && settled.highest < settled.top + 0.06, 'bubbles rise and burst');
 
+  // Two bubbles that touch become one with the gas of both. Two that do not touch, or may not merge, stay apart.
+  const pair = (gap, merging) =>
+    page.evaluate(
+      async (apart, strength) => {
+        const { pour, gpu } = app;
+        pour.reset();
+        pour.settings.merging = strength;
+        pour.step(); // sends the setting
+        const { fizz } = pour.resources;
+        const { queue } = gpu.device;
+        queue.writeBuffer(fizz, 0, new Float32Array(fizz.size / 4));
+        queue.writeBuffer(
+          fizz,
+          0,
+          new Float32Array([0.6, 0.4, 0.5, 0.003, 0, 0, 0, 1, 0.6 + apart, 0.4, 0.5, 0.004, 0, 0, 0, 1]),
+        );
+        for (let i = 0; i < 60; i++) {
+          // The place in the grid of pairs changes with the number of the step.
+          pour.steps++;
+          pour.upload();
+          const encoder = gpu.device.createCommandEncoder();
+          const pass = encoder.beginComputePass();
+          gpu.run(pass, pour.kernels.pairFizz, pour.resources, [pour.quality.bubbles]);
+          gpu.run(pass, pour.kernels.mergeFizz, pour.resources, [16384]);
+          pass.end();
+          queue.submit([encoder.finish()]);
+        }
+        const data = new Float32Array(await readBuffer(fizz));
+        return [data[3], data[11]].filter((radius) => radius > 0).map((radius) => +(radius * 1000).toFixed(2));
+      },
+      gap,
+      merging,
+    );
+  assert.deepEqual(await pair(0.005, 1000), [4.5], 'the gas of both is kept'); // (3³ + 4³)^(1/3)
+  assert.deepEqual(await pair(0.009, 1000), [3, 4]);
+  assert.deepEqual(await pair(0.005, 0), [3, 4]);
+
   const width = () => page.$eval('canvas', (view) => view.width);
   const full = await width();
   await page.evaluate(() =>
