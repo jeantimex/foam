@@ -20,29 +20,6 @@ import { supportsDetail, Tank, TANK_QUALITY, type TankQualityName } from './tank
 const LIMITS: Limits = { yaw: [-Infinity, Infinity], pitch: [0.06, 1.5], distance: [0.18, 9] };
 /** Steps that may be made up for in one frame. A slower computer shows slow motion instead. */
 const MAX_STEPS = 8;
-/**
- * How well a picture is drawn, from best to fastest: its size relative to the screen, rays per pixel, and the distance
- * between photons in metres. A smaller picture is blurred, so that comes last, and only phones go below 0.7.
- */
-const EFFORTS = [
-  { scale: 1, samples: 2, photonSpacing: 0.004 },
-  { scale: 1, samples: 1, photonSpacing: 0.004 },
-  { scale: 1, samples: 1, photonSpacing: 0.007 },
-  { scale: 0.85, samples: 1, photonSpacing: 0.007 },
-  { scale: 0.7, samples: 1, photonSpacing: 0.007 },
-  ...[0.55, 0.42].map((scale) => ({ scale, samples: 1, photonSpacing: 0.007 })),
-];
-/** Pixels from which one ray for each is enough to start with. */
-const LARGE_PICTURE = 3.5e6;
-/** Time between pictures in milliseconds above which the next faster effort is taken. */
-const SLOW_FRAME = 24;
-/** The same where that makes the picture smaller. A sharp picture is worth more than the last few pictures per second. */
-const TOO_SLOW_FRAME = 36;
-/** Time between pictures below which the next better effort is tried. */
-const QUICK_FRAME = 17.5;
-/** How often a better effort is tried. Otherwise a computer on the edge would change back and forth for ever. */
-const MOST_TRIES = 4;
-
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = element<HTMLCanvasElement>('view');
 const play = element<HTMLButtonElement>('play');
@@ -54,7 +31,9 @@ const isPhone =
   hints?.mobile === true ||
   /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
   (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const resolutions = [0, 50, 75, 100];
+/** Size of the picture relative to the screen, in percent. Only the visitor changes it, never the load of the GPU. */
+const resolutions = [50, 75, 100];
+const usualResolution = isPhone ? 50 : 100;
 
 function remember(key: string, value: string): void {
   const url = new URL(location.href);
@@ -76,13 +55,9 @@ class App {
   private view: View = filmView(0);
   /** The visitor's camera. Until there is one, the film runs. */
   camera?: Camera;
-  private effort = 0;
-  resolution = resolutions.find((n) => String(n) === query.get('resolution')) ?? 0;
-  private tries = 0;
+  resolution = resolutions.find((n) => String(n) === query.get('resolution')) ?? usualResolution;
   private pending = 0;
   private lastTime = 0;
-  private frameTime = 12;
-  private framesAtEffort = 0;
   private inFlight = 0;
   private readonly countParticles: () => void;
 
@@ -92,29 +67,14 @@ class App {
     readonly picture: Picture,
   ) {
     this.countParticles = particleCounter(gpu.device, tank);
-    this.resetEffort();
-  }
-
-  private resetEffort(): void {
-    this.tries = 0;
-    const pixels = canvas.clientWidth * canvas.clientHeight * Math.min(devicePixelRatio, 2) ** 2;
-    const desktop = pixels > LARGE_PICTURE ? 1 : 0;
-    this.setEffort(isPhone ? (this.resolution ? 2 : 5) : desktop);
-    this.requestDraw();
+    // Rays per pixel, and the distance between photons in metres.
+    [picture.samples, picture.photonSpacing] = isPhone ? [1, 0.007] : [2, 0.004];
   }
 
   setResolution(percent: number): void {
     this.resolution = percent;
-    remember('resolution', percent ? String(percent) : '');
-    this.resetEffort();
-  }
-
-  private setEffort(effort: number): void {
-    this.effort = effort;
-    this.framesAtEffort = 0;
-    this.frameTime = SLOW_FRAME * 0.9;
-    this.picture.samples = EFFORTS[effort]!.samples;
-    this.picture.photonSpacing = EFFORTS[effort]!.photonSpacing;
+    remember('resolution', percent === usualResolution ? '' : String(percent));
+    this.requestDraw();
   }
 
   setPaused(paused: boolean): void {
@@ -176,7 +136,7 @@ class App {
   }
 
   private draw(waterMoved: boolean): void {
-    const scale = (this.resolution / 100 || EFFORTS[this.effort]!.scale) * Math.min(devicePixelRatio, 2);
+    const scale = (this.resolution / 100) * Math.min(devicePixelRatio, 2);
     const [width, height] = [canvas.clientWidth, canvas.clientHeight].map((n) => Math.max(1, Math.round(n * scale)));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width!;
@@ -189,29 +149,6 @@ class App {
     }
   }
 
-  /** Draw faster if frames keep arriving late, and better again if there is time. */
-  private adapt(interval: number): void {
-    if (interval > 200) {
-      return; // the tab was in the background
-    }
-    this.frameTime += (interval - this.frameTime) * 0.05;
-    this.framesAtEffort++;
-    const fastest = this.resolution ? 2 : isPhone ? EFFORTS.length - 1 : 4;
-    const next = EFFORTS[Math.min(this.effort + 1, fastest)]!;
-    const limit = next.scale < EFFORTS[this.effort]!.scale && !isPhone ? TOO_SLOW_FRAME : SLOW_FRAME;
-    if (this.frameTime > limit && this.framesAtEffort > 90 && this.effort < fastest) {
-      this.setEffort(this.effort + 1);
-    } else if (
-      this.frameTime < QUICK_FRAME &&
-      this.framesAtEffort > 300 &&
-      this.effort > 0 &&
-      this.tries < MOST_TRIES
-    ) {
-      this.tries++;
-      this.setEffort(this.effort - 1);
-    }
-  }
-
   frame = (now: number): void => {
     requestAnimationFrame(this.frame);
     // Two pictures on their way are enough. More would only make the mouse lag.
@@ -220,9 +157,6 @@ class App {
     }
     const interval = now - this.lastTime;
     this.lastTime = now;
-    if (!this.paused) {
-      this.adapt(interval);
-    }
 
     const { dt } = this.tank.quality;
     let steps = 0;

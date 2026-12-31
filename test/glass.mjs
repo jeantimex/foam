@@ -60,6 +60,13 @@ try {
   assert.ok(settled.outside < 20, 'the glass does not leak');
   assert.ok(settled.bubbles < busiest.bubbles && settled.highest < settled.top + 0.06, 'bubbles rise and burst');
 
+  const width = () => page.$eval('canvas', (view) => view.width);
+  const full = await width();
+  await page.evaluate(() =>
+    [...document.querySelectorAll('.choices button')].find((b) => b.textContent === '50%').click(),
+  );
+  await page.waitForFunction((half) => document.querySelector('canvas').width === half, {}, Math.round(full / 2));
+
   const press = (name) =>
     Promise.all([
       page.waitForNavigation(),

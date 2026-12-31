@@ -65,7 +65,9 @@ const BOX_HIGH = vec3f(0.46, 0.44, 1.83);
 const WALL_REACH = 2.3;
 
 /// Rays through the foot of the glass for each one elsewhere.
-const FOOT_SAMPLES = 4;
+const FOOT_SAMPLES = 3;
+/// Share of the three colours in what looks bright.
+const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 /// Total reflections after which a beam begins to spread, and after which nothing is left of its direction.
 const SPREADS = 1.0;
 const SPREAD = 5.0;
@@ -381,13 +383,17 @@ fn index_of(medium: u32, glassIndex: f32, waterIndex: f32) -> f32 {
   return select(1.0, waterIndex, medium == WATER);
 }
 
-fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most: i32) -> vec3f {
+/// Total reflections of the last ray that was followed.
+var<private> turns: f32;
+
+/// Follow one ray through everything. `first` is where it meets the glass or the water.
+fn trace(start: vec3f, direction: vec3f, first: Hit, glassIndex: f32, waterIndex: f32, most: i32) -> vec3f {
   var p = start;
   var d = direction;
   var medium = AIR;
   var light = vec3f(0);
   var passes = vec3f(1);
-  var turns = 0.0;
+  turns = 0.0;
   for (var i = 0; i < most; i++) {
     var normal: vec3f; // towards the side the ray comes from
     var next = GLASS;
@@ -400,7 +406,10 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
       normal = -glass.normal;
       next = select(AIR, WATER, glass.room > -0.004 && density_at(p + glass.normal * 0.002) > WATER_EDGE);
     } else {
-      let hit = march(p, d, medium == WATER);
+      var hit = first;
+      if (i > 0) {
+        hit = march(p, d, medium == WATER);
+      }
       if (medium == WATER && hit.distance > 0.0) {
         let pixel = shot.tanHalf * 2.0 / shot.size.y * distance(p, shot.eye) * 1.1;
         let bubbles = fizz_light(p, d, hit.distance, pixel);
@@ -461,22 +470,23 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
   return light + passes * mix(scene_in_full(p, d), everywhere(), spread);
 }
 
-/// Light along a ray, with each colour bent on its own. `hue` from -0.5 to 0.5 picks a wavelength within the red, the green and the
-/// blue third of the spectrum, so that the rays of one pixel together cover all of it, and rainbows have no gaps.
-fn bent(p: vec3f, d: vec3f, hue: f32, most: i32) -> vec3f {
-  if (shot.dispersion <= 0.0) {
-    return trace(p, d, GLASS_INDEX, WATER_INDEX, most);
-  }
+/// Light along a ray on the screen. `hue` from -0.5 to 0.5 picks a wavelength within the red, the green and the blue third of the
+/// spectrum, so that the rays of one pixel together cover all of it, and rainbows have no gaps. With `inColours` each third is
+/// bent on its own, which takes three times as long. After some total reflections the colours are mixed again, and following them
+/// one by one would only show as coloured noise.
+fn bent(p: vec3f, d: vec3f, first: Hit, hue: f32, inColours: bool) -> vec3f {
   let spread = shot.dispersion * vec2f(0.013, 0.005);
-  let red = (hue - 1.0) * spread;
   let green = hue * spread;
-  let blue = (hue + 1.0) * spread;
-  return
-    vec3f(
-      trace(p, d, GLASS_INDEX + red.x, WATER_INDEX + red.y, most).r,
-      trace(p, d, GLASS_INDEX + green.x, WATER_INDEX + green.y, most).g,
-      trace(p, d, GLASS_INDEX + blue.x, WATER_INDEX + blue.y, most).b,
-    );
+  var light = trace(p, d, first, GLASS_INDEX + green.x, WATER_INDEX + green.y, 14);
+  let parted = 1.0 - smoothstep(0.5, 3.0, turns);
+  if (inColours && shot.dispersion > 0.0 && parted > 0.0) {
+    let red = green - spread;
+    let blue = green + spread;
+    let r = trace(p, d, first, GLASS_INDEX + red.x, WATER_INDEX + red.y, 14).r;
+    let b = trace(p, d, first, GLASS_INDEX + blue.x, WATER_INDEX + blue.y, 14).b;
+    light = mix(light, vec3f(r, light.g, b), parted);
+  }
+  return light;
 }
 
 /// Whether a ray passes the foot of the glass. Light is thrown to and fro in there, and neighbouring rays end up far apart.
@@ -487,12 +497,12 @@ fn meets_foot(d: vec3f) -> bool {
   return length(nearest.xy) < 0.275 && nearest.z > -slope - 0.01 && nearest.z < 0.24 + slope;
 }
 
-fn look(d: vec3f, hue: f32) -> vec3f {
+fn look(d: vec3f, hue: f32, inColours: bool) -> vec3f {
   let range = box_range(shot.eye, d);
   if (range.x < range.y) {
     let first = march(shot.eye, d, false);
     if (first.kind != 0u) {
-      return bent(shot.eye, d, hue, 14);
+      return bent(shot.eye, d, first, hue, inColours);
     }
   }
   var light = scene_in_full(shot.eye, d);
@@ -506,7 +516,7 @@ fn look(d: vec3f, hue: f32) -> vec3f {
       let hit = march(start, mirror, false);
       if (hit.kind != 0u) {
         let share = 0.09 * exp(-1.0 * hit.distance);
-        light = mix(light, trace(start, mirror, GLASS_INDEX, WATER_INDEX, 8), share);
+        light = mix(light, trace(start, mirror, hit, GLASS_INDEX, WATER_INDEX, 8), share);
       }
     }
   }
@@ -515,20 +525,30 @@ fn look(d: vec3f, hue: f32) -> vec3f {
 
 @fragment
 fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
-  var sum = vec3f(0);
+  // Eyes see fine changes of brightness, but not of colour. So only a part of the rays is followed in three colours. The others make
+  // the brightness finer.
+  var colour = vec3f(0);
+  var brightness = 0.0;
   let middle = pixel.xy / shot.size * vec2f(2, -2) + vec2f(-1, 1);
   let straight = normalize(shot.forward + shot.tanHalf * (middle.x * shot.aspect * shot.right + middle.y * shot.up));
-  let samples = i32(shot.samples) * select(1, FOOT_SAMPLES, meets_foot(straight));
+  let many = meets_foot(straight);
+  let samples = i32(shot.samples) * select(1, FOOT_SAMPLES, many);
+  let coloured = select(1, i32(shot.samples), many);
   for (var i = 0; i < samples; i++) {
     // Spread evenly over the pixel, and over the spectrum in another order.
     let shift = select(fract((f32(i) + 0.5) * vec2f(0.7548777, 0.5698403)) - 0.5, vec2f(0), samples == 1);
     let hue = select(fract((f32(i) + 0.5) * 0.6180340) - 0.5, 0.0, samples == 1);
     let uv = (pixel.xy + shift) / shot.size * vec2f(2, -2) + vec2f(-1, 1);
     let d = normalize(shot.forward + shot.tanHalf * (uv.x * shot.aspect * shot.right + uv.y * shot.up));
-    let light = look(d, hue);
-    sum += vec3f(develop(light.r), develop(light.g), develop(light.b));
+    let light = look(d, hue, i < coloured);
+    let seen = vec3f(develop(light.r), develop(light.g), develop(light.b));
+    let gray = dot(seen, LUMA);
+    brightness += gray / f32(samples);
+    if (i < coloured) {
+      colour += (seen - gray) / f32(coloured);
+    }
   }
   // A trace of noise hides steps in the dark, smooth background.
   let noise = hash1(u32(pixel.x) + u32(pixel.y) * 8192u) - 0.5;
-  return vec4f(sum / f32(samples) + noise / 255.0, 1);
+  return vec4f(colour + brightness + noise / 255.0, 1);
 }

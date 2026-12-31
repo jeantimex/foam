@@ -189,8 +189,8 @@ export function basinPanel(
     'Resolution',
     quality.resolutions,
     quality.resolution,
-    (value) => (value ? value + '%' : 'Auto'),
-    'Auto adjusts sharpness for smoother playback. Fixed sizes keep the same simulation.',
+    (value) => value + '%',
+    'Sharpness of the picture. Lower it if playback is slow. The simulation stays the same.',
     quality.setResolution,
   );
   const liquid = gui.addFolder('Water').close();

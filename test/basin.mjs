@@ -265,7 +265,7 @@ try {
   await page.waitForSelector('#panel:not(.lil-closed):not(.lil-transition) .choices button', { visible: true });
   const activeChoices = () =>
     page.$$eval('.choices [aria-pressed="true"]', (buttons) => buttons.map((button) => button.textContent));
-  assert.deepEqual(await activeChoices(), ['Basin', 'APIC', 'Lite', 'Auto']);
+  assert.deepEqual(await activeChoices(), ['Basin', 'APIC', 'Lite', '50%']);
   await page.evaluate(() => app.advance(0.1));
   const pausedAt = await page.evaluate(() => app.tank.time);
   const choose = (name) => page.click(`.choices button::-p-text(${name})`);

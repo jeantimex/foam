@@ -33,20 +33,13 @@ function particleCounter({ device }: Gpu, { resources, maxParticles }: Pour): ()
 
 /** Steps that may be made up for in one frame. A slower computer shows slower motion instead. */
 const MAX_STEPS = 6;
-/** How well a picture is drawn, from best to fastest: its size relative to the screen, rays per pixel, and colours bent apart. */
-const EFFORTS = [
-  { scale: 1, samples: 2, dispersion: true },
-  { scale: 1, samples: 1, dispersion: true },
-  { scale: 0.85, samples: 1, dispersion: true },
-  { scale: 0.8, samples: 1, dispersion: false },
-  { scale: 0.6, samples: 1, dispersion: false },
-];
-const SLOW_FRAME = 24;
-
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = element<HTMLCanvasElement>('view');
 const play = element<HTMLButtonElement>('play');
 const query = new URLSearchParams(location.search);
+const isPhone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+/** Size of the picture relative to the screen, in percent. Only the visitor changes it, never the load of the GPU. */
+const resolutions = [50, 75, 100];
 
 class App {
   ready = false;
@@ -54,15 +47,13 @@ class App {
     { yaw: 0, pitch: 0.297, distance: 8, target: [-0.088, 0, 0.6] },
     { yaw: [-Infinity, Infinity], pitch: [0.03, 1.35], distance: [1.6, 14] },
   );
-  effort = 0;
+  resolution = resolutions.find((n) => String(n) === query.get('resolution')) ?? (isPhone ? 50 : 100);
   /** Multiplies the simulated time per second. */
   readonly pace = { speed: 1 };
   private paused = false;
   private redraw = true;
   private pending = 0;
   private lastTime = 0;
-  private frameTime = 14;
-  private framesAtEffort = 0;
   private inFlight = 0;
   private readonly countParticles: () => void;
 
@@ -73,6 +64,7 @@ class App {
   ) {
     this.camera.fov = GLASS_FOV;
     this.countParticles = particleCounter(gpu, pour);
+    picture.samples = isPhone ? 1 : 2;
   }
 
   setPaused(paused: boolean): void {
@@ -106,34 +98,15 @@ class App {
   }
 
   draw(waterMoved: boolean): void {
-    const { scale, samples, dispersion } = EFFORTS[this.effort]!;
-    const density = scale * Math.min(devicePixelRatio, 2);
+    const density = (this.resolution / 100) * Math.min(devicePixelRatio, 2);
     const [width, height] = [canvas.clientWidth, canvas.clientHeight].map((n) => Math.max(1, Math.round(n * density)));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width!;
       canvas.height = height!;
     }
-    this.picture.samples = samples;
-    const { look } = this.picture;
-    const { dispersion: wanted } = look;
-    look.dispersion = dispersion ? wanted : 0;
     this.picture.draw(this.camera, waterMoved);
-    look.dispersion = wanted;
     if (waterMoved) {
       this.countParticles();
-    }
-  }
-
-  /** Draw faster if frames keep arriving late. */
-  private adapt(interval: number): void {
-    if (interval > 200) {
-      return; // the tab was in the background
-    }
-    this.frameTime += (interval - this.frameTime) * 0.05;
-    if (++this.framesAtEffort > 90 && this.frameTime > SLOW_FRAME && this.effort < EFFORTS.length - 1) {
-      this.effort++;
-      this.framesAtEffort = 0;
-      this.frameTime = 14;
     }
   }
 
@@ -147,7 +120,6 @@ class App {
     const { dt } = this.pour.quality;
     let steps = 0;
     if (!this.paused) {
-      this.adapt(interval);
       this.pending += Math.min(interval / 1000, 0.1) * this.pace.speed;
       steps = Math.min(Math.floor(this.pending / dt), MAX_STEPS);
       this.pending = Math.min(this.pending - steps * dt, dt);
@@ -265,6 +237,21 @@ function panel(app: App, detail: PourQualityName): void {
       location.replace(url);
     },
   );
+  choices(
+    gui.$children,
+    'Resolution',
+    resolutions,
+    app.resolution,
+    (value) => value + '%',
+    'Sharpness of the picture. Lower it if playback is slow. The simulation stays the same.',
+    (percent) => {
+      app.resolution = percent;
+      const url = new URL(location.href);
+      url.searchParams.set('resolution', String(percent));
+      history.replaceState(null, '', url);
+      app.requestDraw();
+    },
+  );
   const { settings } = app.pour;
   const { look } = app.picture;
   const add = (target: object, key: string, range: [number, number, number], name: string, help: string) => {
@@ -326,7 +313,7 @@ async function start(): Promise<void> {
     };
     void gpu.device.lost.then(({ message }) => fail(new Error(`The graphics device was lost. ${message}`)));
     const names = Object.keys(POUR_QUALITY) as PourQualityName[];
-    const usual = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'lite' : 'high';
+    const usual = isPhone ? 'lite' : 'high';
     const detail = names.find((name) => name === query.get('detail')) ?? usual;
     const pour = Pour.create(gpu, POUR_QUALITY[detail]);
     const picture = await GlassPicture.create(gpu, pour, canvas);
