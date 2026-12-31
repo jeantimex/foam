@@ -26,7 +26,7 @@ The workflow below describes Basin. Water Tap allows detached caps to survive aw
 
 ![A tall glass on walnut boards fills with water. A stream splashes, drags in fine bubbles and ends, and the bubbles rise](docs/images/glass/pour.webp)
 
-Open the gear and choose **Glass** under **Scene**, or open [glass.html](glass.html), and press Play. Water pours into a tall glass with a heavy foot, in slow motion. The same liquid solver fills it, and everything is ten times as large as in life, which makes water move about three times slower. A stream drags fine bubbles under. They follow the currents, rise and gather at the waterline, and a last thread comes loose from the foot of the glass.
+Open the gear and choose **Glass** under **Scene**, or open [glass.html](glass.html), and press Play. Water pours into a tall glass with a heavy foot, in slow motion. The same liquid solver fills it, and everything is ten times as large as in life, which makes water move about three times slower. A stream drags fine bubbles under. They follow the currents, rise and gather at the waterline.
 
 ![A stream falls into a half-full glass that stands on dark boards and mirrors a window in its thick foot](docs/images/glass/glass.jpg)
 
@@ -62,7 +62,7 @@ Each row changes one setting and leaves the others at their defaults.
 | **Dispersion**<br>0–4 | ![Foot of the glass without coloured edges](docs/images/glass/dispersion-low.jpg)<br>0 | ![Foot of the glass with faint coloured edges](docs/images/glass/dispersion-default.jpg)<br>1 | ![Foot of the glass with wide rainbows](docs/images/glass/dispersion-high.jpg)<br>4 | How far glass and water bend colours apart. Look at the edges in the foot. |
 | **Light**<br>0.2–2 | ![Dark scene](docs/images/glass/light-low.jpg)<br>0.4 | ![Default light](docs/images/glass/default.jpg)<br>1 | ![Bright scene](docs/images/glass/light-high.jpg)<br>1.8 | Brightness of the room and the sun. |
 
-Two more settings have no picture. **Speed** (0.1–1.5, default 1) changes the pace of time, and **Bubble glints** (0–2, default 1) the points of light on the bubbles. **Detail** sets the grid and the number of particles, and reloads the scene. The pictures use High.
+Two more settings have no picture. **Speed** (0.1–1.5, default 1) changes the pace of time, and **Bubble glints** (0–2, default 1) the points of light on the bubbles. **Detail** sets the grid and the number of particles, and reloads the scene. **Resolution** sets the sharpness of the picture. The pictures use High.
 
 ## The idea
 
@@ -365,7 +365,7 @@ Open the local URL printed by Vite and press **Play**. The demo starts paused.
 - Scroll during playback to take control and zoom toward the pointer. Drag to pan, Shift-drag to orbit, and right-drag to stir.
 - Press **Space** to pause or resume, **R** to replay and **T** to toggle the tap.
 - Keys 1 through 5 switch between Beauty, Clay, Particles, Wetness and Mesh. Drag the divider to compare a view with Beauty. Double-click the divider to center it.
-- Choose **Detail** to change the simulation grid and reload. **Resolution** changes rendering sharpness while keeping the same particles. Use `?detail=high` for the quality shown in the screenshots. Add `&solver=flip` or `&view=particles` to start with a different solver or view.
+- Choose **Detail** to change the simulation grid and reload. **Resolution** changes rendering sharpness while keeping the same particles. Neither changes by itself: on a busy GPU the water moves in slow motion and the picture stays as sharp. Phones start with Lite and 50%. Use `?detail=high` for the quality shown in the screenshots. Add `&solver=flip` or `&view=particles` to start with a different solver or view.
 
 ## Build and test
 

@@ -24,10 +24,7 @@ struct FizzSettings {
   births: f32,
   /// Size of all bubbles, 1 as in the panel's default.
   size: f32,
-  /// Strength of the late plume from the foot of the glass, 0 when there is none.
-  plume: f32,
-  /// Where the plume starts, in metres from the corner of the grid.
-  source: vec3f,
+  /// Speed at which they rise, 1 as in the panel's default.
   rise: f32,
 }
 
@@ -69,12 +66,6 @@ fn random_radius(seed: u32) -> f32 {
 fn birth(slot: u32) -> Fizz {
   let none = Fizz(vec3f(-1), 0.0, vec3f(0), 0.0);
   let seed = hash3(i32(slot), i32(params.stepIndex), 41);
-
-  // Late, a thread of bubbles comes loose from one spot at the foot of the glass.
-  if (fizzSettings.plume > 0.0 && hash1(seed + 11u) < fizzSettings.plume * params.dt) {
-    let shift = vec3f(hash1(seed + 1u), hash1(seed + 2u), hash1(seed + 3u)) - 0.5;
-    return Fizz(fizzSettings.source + shift * vec3f(0.004, 0.004, 0.02), random_radius(seed + 4u), vec3f(0), 1.0);
-  }
 
   if (hash1(seed) > fizzSettings.births) {
     return none;

@@ -45,10 +45,6 @@ const FLATNESS = 1.75;
 const FULL_HEIGHT = 0.94;
 /** Most litres there is room for: a full glass and what runs over. */
 const ROOM_LITRES = 250;
-/** Seconds of rest after which a last thread of bubbles comes loose from the foot of the glass, and how long it lasts. */
-const PLUME_AFTER = 1.7;
-const PLUME_TIME = 1.5;
-const PLUME_SOURCE: Vec3 = [-0.165, -0.085, 0.215];
 
 const PER_CELL = 8;
 const SORT_EVERY = 6;
@@ -164,7 +160,7 @@ export class Pour {
     const binGroups = Math.ceil(this.binCount / 256);
     resources.params = gpu.uniform('params', PARAMS_BYTES);
     resources.jet = gpu.uniform('jet', 48);
-    resources.fizzSettings = gpu.uniform('fizzSettings', 32);
+    resources.fizzSettings = gpu.uniform('fizzSettings', 16);
     resources.waterControls = gpu.uniform('waterControls', 32);
     // Tint, transparency and reflections are not used here. Then no FLIP, drag along walls, and drag of thin films.
     queue.writeBuffer(resources.waterControls, 0, new Float32Array([1, 1, 1, 1, 1, -1, 0.3, 1]));
@@ -359,16 +355,9 @@ export class Pour {
     this.emitted = total;
 
     const { bubbles, bubbleSize, bubbleRise } = this.settings;
-    const late = this.quietFor - PLUME_AFTER;
-    const plume = late > 0 && late < PLUME_TIME ? 0.03 * bubbles * (1 - 0.6 * clamp(late / PLUME_TIME, 0, 1)) : 0;
-    // It wanders along the foot, so the thread sways on its way up.
-    const sway = [0.03 * Math.sin(late * 7), 0.03 * Math.cos(late * 5), 0];
-    const source = PLUME_SOURCE.map((p, i) => p - GLASS_ORIGIN[i]! + sway[i]!);
-    const fizz = new DataView(new ArrayBuffer(32));
+    const fizz = new DataView(new ArrayBuffer(16));
     fizz.setUint32(0, Math.max(total, 1), true);
-    [0.009 * bubbles, bubbleSize, plume, ...source, bubbleRise].forEach((value, i) =>
-      fizz.setFloat32(4 + i * 4, value, true),
-    );
+    [0.009 * bubbles, bubbleSize, bubbleRise].forEach((value, i) => fizz.setFloat32(4 + i * 4, value, true));
     queue.writeBuffer(this.resources.fizzSettings as GPUBuffer, 0, fizz.buffer);
     return added;
   }
