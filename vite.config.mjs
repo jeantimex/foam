@@ -26,4 +26,7 @@ const slimShaders = () => ({
   },
 });
 
-export default defineConfig({ base: './', plugins: [slimShaders()] });
+// Two pages: the basin with its tap, and the glass.
+const input = ['index.html', 'glass.html'];
+
+export default defineConfig({ base: './', plugins: [slimShaders()], build: { rollupOptions: { input } } });

@@ -13,7 +13,7 @@ interface QualityControls {
   setSolver(method: TransferMethod): void;
 }
 
-function choices<T extends string | number>(
+export function choices<T extends string | number>(
   parent: HTMLElement,
   title: string,
   options: readonly T[],
@@ -122,9 +122,9 @@ export function basinPanel(
   choices(
     gui.$children,
     'Scene',
-    ['basin', 'tap'],
+    ['basin', 'tap', 'glass'],
     isTap ? 'tap' : 'basin',
-    (name) => (name === 'tap' ? 'Water Tap' : 'Basin'),
+    (name) => ({ basin: 'Basin', tap: 'Water Tap', glass: 'Glass' })[name]!,
     'Switching scenes restarts the simulation.',
     quality.setScene,
   );

@@ -22,6 +22,16 @@ Under the tap, air starts as many bubbles of about 1–3 mm radius. [coalesce.wg
 
 The workflow below describes Basin. Water Tap allows detached caps to survive away from dense foam and uses a separate growth limit. Its settings approximate filmed bubble motion and appearance.
 
+## Pour a glass of water
+
+**Glass** ([glass.html](glass.html)) pours water into a tumbler, in slow motion. The same liquid solver fills it, and everything is ten times as large as in life, which makes water move about three times slower. A stream drags fine bubbles under. They follow the currents, rise and gather at the waterline, and a last thread comes loose from the foot of the glass.
+
+- [fizz.wgsl](src/shaders/glass/fizz.wgsl) creates bubbles where fast water plunges into slower water, carries them and lets them burst.
+- [glassview.wgsl](src/shaders/glass/glassview.wgsl) follows each ray through air, glass and water with refraction, Fresnel reflection, total internal reflection and dispersion. Only totally reflected light is followed further. A partly mirrored ray shows the studio directly.
+- The studio is a [CC0 photograph with its true brightness](NOTICE.md). The grey backdrop, a blue lamp behind the glass and a dim window were added by hand to resemble a filmed glass, and the photograph's lamps were moved.
+
+Press **T** to turn the stream on or off, **R** to start again, and drag with the right button to stir.
+
 ## The idea
 
 ![Real foam floating over a rocky bed, with larger bubbles clustered inside patches of fine white foam](docs/images/real-foam-reference.png)

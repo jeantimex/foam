@@ -29,7 +29,7 @@ export function installHelpers() {
   };
 }
 
-export async function start() {
+export async function start(path = '/?detail=lite') {
   const config = { mode: 'check', logLevel: 'error' };
   await build(config);
   const server = await preview({ ...config, preview: { host: '127.0.0.1', port: 0 } });
@@ -68,7 +68,7 @@ export async function start() {
     });
     page.on('pageerror', (error) => errors.push(`foam: ${error}`));
     await page.setViewport({ width: 640, height: 360 });
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?detail=lite`);
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}${path}`);
     const ready = page.waitForFunction(() => window.app?.ready || document.body.classList.contains('failed'), {
       timeout: 90_000,
     });

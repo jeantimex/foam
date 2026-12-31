@@ -291,7 +291,7 @@ async function start(): Promise<void> {
         setResolution: (percent) => app.setResolution(percent),
         setSolver: (method) => remember('solver', method),
         setDetail: (name) => reloadWith('detail', name),
-        setScene: (name) => reloadWith('scene', name),
+        setScene: (name) => (name === 'glass' ? location.assign('./glass.html') : reloadWith('scene', name)),
       },
     );
     const requested = query.get('view')?.toLowerCase();
