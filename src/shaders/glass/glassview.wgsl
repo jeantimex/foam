@@ -66,9 +66,9 @@ const WALL_REACH = 2.3;
 
 /// Rays through the foot of the glass for each one elsewhere.
 const FOOT_SAMPLES = 4;
-/// Boundaries after which a beam begins to spread (straight through a full glass there are five steps), and after which nothing is left of its direction.
-const SPREADS = 5.0;
-const SPREAD = 9.0;
+/// Total reflections after which a beam begins to spread, and after which nothing is left of its direction.
+const SPREADS = 1.0;
+const SPREAD = 5.0;
 
 const AIR = 0u;
 const WATER = 1u;
@@ -387,9 +387,8 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
   var medium = AIR;
   var light = vec3f(0);
   var passes = vec3f(1);
-  var bounces = 0;
+  var turns = 0.0;
   for (var i = 0; i < most; i++) {
-    bounces = i + 1;
     var normal: vec3f; // towards the side the ray comes from
     var next = GLASS;
     if (medium == GLASS) {
@@ -435,6 +434,10 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
     let share = mirrored(cosine, ratio);
     let mirror = reflect(d, normal);
     if (share >= 0.999) {
+      turns += 1.0;
+      if (turns >= SPREAD) {
+        break;
+      }
       d = mirror;
       p += normal * 4e-4;
     } else {
@@ -449,9 +452,9 @@ fn trace(start: vec3f, direction: vec3f, glassIndex: f32, waterIndex: f32, most:
       return light;
     }
   }
-  // Every curved boundary spreads the beam that belongs to a pixel. After many of them it gathers light from everywhere, which a
-  // single ray would show as noise.
-  let spread = smoothstep(SPREADS, SPREAD, f32(bounces));
+  // The curved walls mirror a beam as wide as a pixel into ever more directions. After some turns it gathers light from everywhere,
+  // which a single ray would show as noise. Passing straight through, however many layers there are, hardly spreads it.
+  let spread = smoothstep(SPREADS, SPREAD, turns);
   if (spread >= 1.0) {
     return light + passes * everywhere();
   }
@@ -489,7 +492,7 @@ fn look(d: vec3f, hue: f32) -> vec3f {
   if (range.x < range.y) {
     let first = march(shot.eye, d, false);
     if (first.kind != 0u) {
-      return bent(shot.eye, d, hue, i32(SPREAD));
+      return bent(shot.eye, d, hue, 14);
     }
   }
   var light = scene_in_full(shot.eye, d);

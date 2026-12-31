@@ -41,7 +41,7 @@ struct FizzSettings {
 @group(0) @binding(6) var<storage, read_write> fizz: array<Fizz>;
 @group(0) @binding(7) var<uniform> fizzSettings: FizzSettings;
 
-/// Radius in metres: most are near the lower end. A tenth of that in life, so 0.17 to 0.5 mm.
+/// Radius in metres: most are near the lower end. A tenth of that in life, so 0.17 to 0.42 mm.
 const SMALLEST = 0.0017;
 const LARGEST = 0.0042;
 /// The water's surface, as a fill level.
