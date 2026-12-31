@@ -17,9 +17,15 @@ fn main(@builtin(position) pixel: vec4f) -> Front {
   let direction =
     normalize(shot.forward + shot.tanHalfHeight * (place.x * shot.aspect * shot.right + place.y * shot.up));
   let hit = hit_steel(shot.eye, direction, FAR);
-  let solid = min(hit.distance, hit_ground(shot.eye, direction));
+  let scene = min(hit.distance, hit_ground(shot.eye, direction));
+  let mixer = fixture_distance(shot.eye, direction, scene);
+  let solid = min(scene, mixer);
   let water = hit_water(shot.eye, direction, solid, false, 0.0);
   let mode = shot_mode_at(pixel.xy);
+  if (mixer < scene && water >= solid) {
+    let normal = fixture_normal(shot.eye + direction * solid - params.outlet.xyz);
+    return Front(vec4f(normal, select(-1.0, solid, mode == 2u)), solid);
+  }
   if (mode == 2u) {
     // Keep the water depth for picking and the solid depth for sprite clipping.
     let n = select(vec3f(0, 0, 1), faces[hit.face].normal, hit.distance == solid);
@@ -33,6 +39,6 @@ fn main(@builtin(position) pixel: vec4f) -> Front {
     return Front(vec4f(select(n, -n, dot(n, direction) > 0.0), 0), solid);
   }
   let p = shot.eye + direction * water;
-  let sun = select(1.0, 0.0, hit_steel(p, SUN, FAR).distance < FAR);
+  let sun = select(1.0, 0.0, sun_blocked(p));
   return Front(vec4f(water_normal(p), 1.0 + sun), water);
 }

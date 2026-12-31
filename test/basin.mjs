@@ -1,6 +1,6 @@
 /** Check camera control, view comparisons, droplet contact and bubble merging in foam. */
 import assert from 'node:assert/strict';
-import { start } from './harness.mjs';
+import { installHelpers, start } from './harness.mjs';
 
 const session = await start();
 try {
@@ -220,6 +220,39 @@ try {
   assert.ok(counts.disabled === 0 && counts.boosted > counts.normal && counts.normal > 0);
   assert.ok(counts.largeBoosted > 2 * counts.large && counts.large > 0);
   assert.equal(counts.largeStill + counts.largeThin, 0);
+  // Supply one candidate pair directly to isolate the underwater contact
+  // test from the random grid offset. The gas amount is radius cubed.
+  const submerged = await page.evaluate(async () => {
+    const { tank, gpu } = app;
+    const { device } = gpu;
+    tank.reset();
+    const resources = { ...tank.resources, params: tank.foamParams };
+    async function trial(distance, rate) {
+      tank.foam.mergeRate = rate;
+      tank.updateSettings();
+      tank.upload();
+      const particles = new Float32Array([3, 1, 0.2, 1, 1, 0, 0, 0, 3 + distance, 1, 0.2, 1, -1, 0, 0, 0]);
+      const bits = new Uint32Array(particles.buffer);
+      bits[7] = 2;
+      bits[15] = 6;
+      device.queue.writeBuffer(resources.whitewater, 0, particles);
+      device.queue.writeBuffer(resources.airVolume, 0, new Float32Array([1e-9, 1e-9]));
+      device.queue.writeBuffer(resources.airPairs, 0, new Uint32Array([0x40000, 0x40001]));
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      gpu.run(pass, tank.kernels.mergeAir, resources, [1]);
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+      const gas = new Float32Array(await readBuffer(resources.airVolume));
+      return [Math.round(gas[0] * 1e9), Math.round(gas[1] * 1e9)];
+    }
+    return [await trial(0.001, 3), await trial(0.005, 3), await trial(0.001, 0)];
+  });
+  assert.deepEqual(submerged, [
+    [2, 0],
+    [1, 1],
+    [1, 1],
+  ]);
   // Use a mobile user agent without an explicit detail override.
   await page.setUserAgent('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile');
   await page.setViewport({ width: 390, height: 810, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -232,7 +265,7 @@ try {
   await page.waitForSelector('#panel:not(.lil-closed):not(.lil-transition) .choices button', { visible: true });
   const activeChoices = () =>
     page.$$eval('.choices [aria-pressed="true"]', (buttons) => buttons.map((button) => button.textContent));
-  assert.deepEqual(await activeChoices(), ['APIC', 'Lite', 'Auto']);
+  assert.deepEqual(await activeChoices(), ['Basin', 'APIC', 'Lite', 'Auto']);
   await page.evaluate(() => app.advance(0.1));
   const pausedAt = await page.evaluate(() => app.tank.time);
   const choose = (name) => page.click(`.choices button::-p-text(${name})`);
@@ -249,12 +282,128 @@ try {
   await page.keyboard.press('2');
   await Promise.all([page.waitForNavigation(), choose('Low')]);
   await page.waitForFunction(() => window.app?.ready);
-  assert.deepEqual(await activeChoices(), ['FLIP', 'Low', '75%']);
+  assert.deepEqual(await activeChoices(), ['Basin', 'FLIP', 'Low', '75%']);
   assert.deepEqual(await page.evaluate(() => [app.tank.quality.dx, app.picture.mode, app.tank.water.solver]), [
     0.019,
     1,
     'flip',
   ]);
+  const switchScene = async (name) => {
+    await page.click(gear);
+    await page.waitForSelector('#panel:not(.lil-closed):not(.lil-transition) .choices button', { visible: true });
+    await Promise.all([page.waitForNavigation(), choose(name)]);
+    await page.waitForFunction(() => window.app?.ready, { timeout: 90000 });
+  };
+  await switchScene('Water Tap');
+  assert.deepEqual(await activeChoices(), ['Water Tap', 'FLIP', 'Low', '75%']);
+  assert.equal(await page.evaluate(() => app.tank.isTap), true);
+  await page.click('#play');
+  await page.waitForFunction(() => app.tank.time > 0.1);
+  await page.mouse.move(240, 180);
+  for (const deltaY of [-240, 240]) {
+    // Measure motion along the viewing direction, independent of the picked pivot depth.
+    const beforeZoom = await page.evaluate(() => ({ eye: app.view.eye, time: app.tank.time }));
+    await page.mouse.wheel({ deltaY });
+    await page.waitForFunction(
+      (before, sign) =>
+        app.camera &&
+        app.tank.time > before.time &&
+        app.camera.forward.reduce((sum, f, i) => sum + f * (app.camera.eye[i] - before.eye[i]), 0) * sign > 0.001,
+      {},
+      beforeZoom,
+      -Math.sign(deltaY),
+    );
+  }
+  await page.click('#play');
+  await page.evaluate(installHelpers);
+  const cycle = await page.evaluate(async () => {
+    app.tank.reset();
+    const read = async () => {
+      const data = await readBuffer(app.tank.resources.whitewater);
+      return { floats: new Float32Array(data), bits: new Uint32Array(data) };
+    };
+    app.advance(0.45);
+    const a = await read();
+    app.advance(0.2);
+    const b = await read();
+    let up = 0,
+      down = 0,
+      surfaced = 0;
+    for (let i = 0; i < a.bits.length; i += 8) {
+      if (a.floats[i + 3] <= 0 || (a.bits[i + 7] & 3) !== 2) {
+        continue;
+      }
+      if (a.floats[i + 6] > 0.03) {
+        up++;
+      }
+      if (a.floats[i + 6] < -0.03) {
+        down++;
+      }
+      if (b.floats[i + 3] > 0 && (b.bits[i + 7] & 3) === 1 && ((a.bits[i + 7] ^ b.bits[i + 7]) & 0x3fffffc) === 0) {
+        surfaced++;
+      }
+    }
+    return { up, down, surfaced };
+  });
+  assert.ok(cycle.up && cycle.down && cycle.surfaced, JSON.stringify(cycle));
+  // Air enters as tiny bubbles. With mergers under water some grow well beyond the largest of those.
+  const grown = await page.evaluate(async () => {
+    const { tank } = app;
+    const measure = async (rate) => {
+      tank.foam.mergeRate = rate;
+      tank.updateSettings();
+      tank.reset();
+      app.advance(1.5);
+      const gas = new Float32Array(await readBuffer(tank.resources.airVolume));
+      const radii = Array.from(
+        gas.filter((volume) => volume > 0),
+        Math.cbrt,
+      ).toSorted((a, b) => a - b);
+      return { count: radii.length, median: radii[radii.length >> 1], largest: radii.at(-1) };
+    };
+    const rate = tank.foam.mergeRate;
+    const apart = await measure(0);
+    return { apart, merging: await measure(rate) };
+  });
+  console.log(grown);
+  assert.ok(grown.apart.count > 100 && grown.apart.largest < 0.0031, JSON.stringify(grown));
+  assert.ok(grown.merging.largest > 2 * grown.apart.largest, JSON.stringify(grown));
+  assert.ok(grown.merging.median < 0.003, JSON.stringify(grown));
+
+  // Without the surface current, caps stay at the jet. With it, they form a raft on the open side.
+  const rafts = await page.evaluate(async () => {
+    const { tank } = app;
+    const measure = async (drift) => {
+      tank.jet.drift = drift;
+      tank.reset();
+      app.advance(3);
+      const floats = new Float32Array(await readBuffer(tank.resources.whitewater));
+      const bits = new Uint32Array(floats.buffer);
+      let ahead = 0;
+      let behind = 0;
+      for (let i = 0; i < bits.length; i += 8) {
+        if (floats[i + 3] > 0 && (bits[i + 7] & 3) === 1 && bits[i + 7] >>> 26) {
+          // Along the line from the outlet to the middle of the basin, in metres.
+          const along = ((floats[i] - 3.13) * -0.1137 + (floats[i + 1] - 1.18) * -0.1) / Math.hypot(0.1137, 0.1);
+          ahead += along > 0.19;
+          behind += along < -0.19;
+        }
+      }
+      return { ahead, behind };
+    };
+    return { still: await measure(0), drifting: await measure(1) };
+  });
+  console.log(rafts);
+  assert.ok(rafts.drifting.ahead > 20 && rafts.drifting.ahead > 5 * rafts.still.ahead, JSON.stringify(rafts));
+  assert.ok(rafts.drifting.behind < 0.2 * rafts.drifting.ahead, JSON.stringify(rafts));
+  await page.waitForFunction(() => document.getElementById('n-foam').textContent !== '0');
+  await switchScene('Basin');
+  assert.deepEqual(await page.evaluate(() => [app.tank.isTap, app.tank.foam.surfaceLife, app.tank.water.waterColor]), [
+    false,
+    1,
+    [1, 1, 1],
+  ]);
+  assert.equal(await page.$('#foam-help-aeration'), null);
   assert.deepEqual(session.errors, []);
 } finally {
   await session.close();

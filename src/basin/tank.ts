@@ -60,6 +60,7 @@ export function supportsDetail(name: TankQualityName, limits: GPUSupportedLimits
 
 /** Opening of the tap: its middle in the scene, its radius in metres, and the speed of the water in m/s. */
 const TAP_CENTER: Vec3 = [-2.085, -0.024, 1.6];
+export const FAUCET_OUTLET: Vec3 = [0.09, 0.1, 0.49];
 const TAP_RADIUS = 0.066;
 const TAP_SPEED = 1.7;
 /** A tap is turned on by hand: it starts with this share of the speed and takes some seconds to open fully. */
@@ -99,6 +100,8 @@ export const FOAM_SETTINGS: Settings = {
  * a tap makes less foam than a sea.
  */
 export const FOAM_SLOTS = 2 ** 18;
+// One disjoint pair of candidates per hashed water cell.
+const AIR_CELLS = 65536;
 /** Seconds between two steps of the foam. It is slow, so it does not need the short steps of the water on High. */
 const FOAM_STEP = 1 / 120;
 
@@ -107,7 +110,7 @@ const PACKING_RUNS = 2;
 
 const PARTICLE_ROW = 65536;
 // Bytes per element, and places in the parameter block: see sim.ts and common.wgsl.
-const PARAMS_BYTES = 720;
+const PARAMS_BYTES = 784;
 const PARTICLE_BYTES = 16;
 const MOTION_BYTES = 48;
 const WHITEWATER_BYTES = 32;
@@ -121,11 +124,16 @@ const PARAM_TIME = 19;
 const PARAM_SWELL = 20;
 const PARAM_POINTER = 24;
 const PARAM_SETTINGS = 160;
+const PARAM_OUTLET = 180;
+const PARAM_POOL_LEVEL = 187;
+const PARAM_JET_ORIGIN = 188;
+const PARAM_RAFT = 192;
 
 const count = (size: readonly number[]) => size.reduce((product, n) => product * n, 1);
 const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 export class Tank {
+  readonly jet = { speed: 1.65, radius: 0.038, aeration: 0.8, size: 1.35, burst: 1, circulation: 1, drift: 1 };
   readonly water = {
     particleSize: 0.45,
     waterColor: [1, 1, 1],
@@ -169,6 +177,14 @@ export class Tank {
   };
 
   updateSettings(): void {
+    if (this.isTap) {
+      const { radius, aeration, size, burst } = this.jet;
+      this.paramFloats.set([...FAUCET_OUTLET, radius, aeration, size, burst], PARAM_OUTLET);
+      this.paramFloats.set(
+        [...FAUCET_OUTLET.map((p, i) => p - TANK_ORIGIN[i]!), this.jet.circulation],
+        PARAM_JET_ORIGIN,
+      );
+    }
     const water = this.water;
     const apic = water.solver === 'apic' ? water.apic : 0;
     this.gpu.device.queue.writeBuffer(
@@ -263,7 +279,27 @@ export class Tank {
     private readonly kernels: Record<string, Kernel>,
     readonly quality: TankQuality,
     method: TransferMethod,
+    readonly isTap: boolean,
   ) {
+    if (isTap) {
+      this.water.waterColor = [0.72, 0.7, 0.67];
+      Object.assign(this.foam, {
+        airRate: 1.25,
+        surfaceLife: 0.1,
+        bubbleLife: 0.25,
+        bubbleRise: 2.5,
+        spread: 0.6,
+        seedDensity: 0.05,
+        birthRate: 3,
+        mergeRate: 2,
+        largeGrowth: 6,
+        wallSpacing: 0.25,
+        capHeight: 0.38,
+        backing: 0.26,
+        filmBrightness: 0.62,
+        shadow: 0.07,
+      });
+    }
     this.water.solver = method;
     this.water.pressureSteps = quality.sweeps;
     const { dx, dt } = quality;
@@ -347,6 +383,8 @@ export class Tank {
       stillness: 8 + STILL_SIDE ** 2 * 2 * 4,
       whitewater: FOAM_SLOTS * WHITEWATER_BYTES,
       whitewaterHead: 16,
+      airPairs: AIR_CELLS * 8,
+      airVolume: FOAM_SLOTS * 4,
       whitewaterCounts: (mapCells + volumeCells) * 4,
       foamLayers: mapCells * 4,
       foamLayersBlurred: mapCells * 4,
@@ -391,7 +429,7 @@ export class Tank {
   }
 
   /** Compile the shaders, create the buffers and put the steel into the grid. */
-  static async create(gpu: Gpu, quality: TankQuality, method: TransferMethod = 'apic'): Promise<Tank> {
+  static async create(gpu: Gpu, quality: TankQuality, method: TransferMethod = 'apic', isTap = false): Promise<Tank> {
     const compile = (shaders: string[], entry?: string, constants?: Record<string, number>) =>
       gpu.compute(['common', 'records', 'grid', ...shaders], entry, constants);
     const smoothing = ['block', gpu.directSurface ? 'surfstore' : 'surfpack', 'surfblur'];
@@ -419,6 +457,16 @@ export class Tank {
       applyPressure: compile(['tile', 'freesurface', 'project']),
       transfer: compile(['sink', 'solid', 'watercontrols', 'transfer']),
       trapAir: compile(['gather', 'foamcontrols', 'plunge']),
+      pairAir: compile(['foamcontrols', 'coalesce'], 'pair_air'),
+      mergeAir: compile(['foamcontrols', 'coalesce'], 'merge_air'),
+      ...(isTap
+        ? Object.fromEntries(
+            [1, 2, 3].flatMap((round) => [
+              [`pairAir${round}`, compile(['foamcontrols', 'coalesce'], 'pair_air', { ROUND: round })],
+              [`mergeAir${round}`, compile(['foamcontrols', 'coalesce'], 'merge_air', { ROUND: round })],
+            ]),
+          )
+        : {}),
       countWhitewater: compile(['domesize', 'scatter'], 'main'),
       foamLayers: compile(['raft']),
       foamBlur: compile(['threads', 'cohere'], 'across', foam),
@@ -449,7 +497,13 @@ export class Tank {
     };
     const names = Object.keys(pending);
     const kernels = await Promise.all(Object.values(pending));
-    const tank = new Tank(gpu, Object.fromEntries(kernels.map((kernel, i) => [names[i]!, kernel])), quality, method);
+    const tank = new Tank(
+      gpu,
+      Object.fromEntries(kernels.map((kernel, i) => [names[i]!, kernel])),
+      quality,
+      method,
+      isTap,
+    );
 
     tank.upload();
     const encoder = gpu.device.createCommandEncoder();
@@ -463,7 +517,7 @@ export class Tank {
     return tank;
   }
 
-  /** An empty basin, and the tap just opened. */
+  /** The chute starts dry. The faucet starts over a pool. */
   reset(): void {
     const replay = this.steps > 0;
     this.time = 0;
@@ -475,7 +529,15 @@ export class Tank {
     this.openFor = 0;
     const { queue } = this.gpu.device;
     const encoder = this.gpu.device.createCommandEncoder();
-    for (const name of ['pressure', 'whitewater', 'whitewaterHead', 'whitewaterCounts', 'wetness']) {
+    for (const name of [
+      'pressure',
+      'whitewater',
+      'whitewaterHead',
+      'whitewaterCounts',
+      'airVolume',
+      'airPairs',
+      'wetness',
+    ]) {
       encoder.clearBuffer(this.resources[name] as GPUBuffer);
     }
 
@@ -509,6 +571,17 @@ export class Tank {
 
   private upload(): void {
     const { position, velocity, strength } = this.stir;
+    if (this.isTap) {
+      // Match empty_tank's lattice. A manually reopened tap can overflow the rim.
+      const spacing = this.quality.dx / 2;
+      const initialVolume = (Math.floor(1.05 / spacing) * spacing) ** 2 * Math.floor(0.098 / spacing) * spacing;
+      const depth = (initialVolume + this.delivered / 1000) / (2 * 0.5307) ** 2;
+      this.paramFloats[PARAM_POOL_LEVEL] = Math.min(0.18 - TANK_ORIGIN[2], 0.1443 + depth);
+      // Walls near the jet turn its outflow towards the open side of the basin. The raft sways a little around that.
+      const sway = 0.18 * Math.sin(0.7 * this.time) + 0.08 * Math.sin(1.9 * this.time);
+      const angle = Math.atan2(-FAUCET_OUTLET[1], -0.0237 - FAUCET_OUTLET[0]) + sway;
+      this.paramFloats.set([Math.cos(angle), Math.sin(angle), this.jet.drift], PARAM_RAFT);
+    }
     this.paramInts[PARAM_STEP_INDEX] = this.steps;
     this.paramFloats[PARAM_TIME] = this.time;
     this.paramFloats.set(
@@ -528,14 +601,18 @@ export class Tank {
   private pour(): number {
     const { dx, dt } = this.quality;
     this.openFor = this.tapOpen ? this.openFor + dt : 0;
-    const speed = TAP_SPEED * (TAP_START + (1 - TAP_START) * smoothstep(...TAP_OPENING, this.openFor));
-    const litres = this.tapOpen ? TAP_LITRES * speed * dt : 0;
+    const speed = this.isTap
+      ? this.jet.speed
+      : TAP_SPEED * (TAP_START + (1 - TAP_START) * smoothstep(...TAP_OPENING, this.openFor));
+    const radius = this.isTap ? this.jet.radius : TAP_RADIUS;
+    const center = this.isTap ? FAUCET_OUTLET : TAP_CENTER;
+    const litres = this.tapOpen ? (this.isTap ? Math.PI * radius ** 2 * 1000 : TAP_LITRES) * speed * dt : 0;
     this.delivered += litres;
     // Fractions of a particle are carried over, so that not a drop gets lost.
     const total = Math.floor((this.delivered / 1000 / dx ** 3) * PER_CELL);
     const added = total - this.tapParticles;
     const data = new DataView(new ArrayBuffer(32));
-    [...TAP_CENTER.map((p, i) => p - TANK_ORIGIN[i]!), TAP_RADIUS, speed].forEach((value, i) => {
+    [...center.map((p, i) => p - TANK_ORIGIN[i]!), radius, speed].forEach((value, i) => {
       data.setFloat32(i * 4, value, true);
     });
     data.setUint32(20, added, true);
@@ -576,6 +653,12 @@ export class Tank {
     };
     const allFoam = linear(FOAM_SLOTS);
     run('trapAir', linear(this.maxParticles));
+    run('pairAir', allFoam);
+    run('mergeAir', linear(AIR_CELLS));
+    for (let round = 1; this.isTap && round < 4; round++) {
+      run(`pairAir${round}`, allFoam);
+      run(`mergeAir${round}`, linear(AIR_CELLS));
+    }
     run('countWhitewater', allFoam);
     run('foamLayers', this.foamMapSize);
     run('foamBlur', this.foamMapSize);
@@ -587,7 +670,7 @@ export class Tank {
   step(): void {
     const { gpu, kernels, resources } = this;
     const allParticles = linear(this.maxParticles);
-    if (!this.byHand && this.delivered >= FULL_LITRES) {
+    if (!this.byHand && this.delivered >= (this.isTap ? 104 : FULL_LITRES)) {
       this.tapOpen = false;
     }
     this.upload();
@@ -611,6 +694,7 @@ export class Tank {
     encoder.clearBuffer(resources.tilesNow as GPUBuffer);
     if (this.steps % this.foamEvery === 0) {
       encoder.clearBuffer(resources.whitewaterCounts as GPUBuffer);
+      encoder.clearBuffer(resources.airPairs as GPUBuffer);
       encoder.clearBuffer(resources.bubbleSpots as GPUBuffer);
     }
     encoder.clearBuffer(resources.tileArgs as GPUBuffer, 0, 4);

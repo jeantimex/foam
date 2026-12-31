@@ -30,6 +30,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let hit = hit_steel(origin, direction, FAR);
     let skipped = select(0.0, 0.5 * params.voxel, i > 0);
     let water = hit_water_before(origin, direction, hit, hit.distance, inside, skipped);
+    if (fixture_distance(origin, direction, min(water, hit.distance)) < FAR) {
+      return;
+    }
     if (water >= hit.distance) {
       // Only on the side where the light comes from.
       if (i > 0 && hit.distance < FAR && sink_distance(origin) > 0.0) {

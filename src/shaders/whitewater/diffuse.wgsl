@@ -69,7 +69,8 @@ fn bubble_crowd(position: vec3f) -> f32 {
 
   // Edge of a volume cell in centimetres: 2 dx.
   let edge = params.dx * 200.0;
-  return f32(count) / (edge * edge * edge) * 1.6e6 / f32(params.maxWhitewater);
+  let share = select(1.0, 1.0 / TAP_PARCELS, params.outlet.w > 0.0);
+  return share * f32(count) / (edge * edge * edge) * 1.6e6 / f32(params.maxWhitewater);
 }
 
 /// How the water is torn about at a position, both in 1/s. x: how fast it is stretched and sheared, the size of the
@@ -168,6 +169,17 @@ fn swirl(position: vec3f, frequency: f32, phase: f32) -> vec2f {
   let p = vec3f(position.xy * frequency, phase);
   let n = noise(p);
   return vec2f(noise(p + vec3f(0, 0.08, 0)) - n, n - noise(p + vec3f(0.08, 0, 0))) / 0.08;
+}
+
+/// Place in the raft that drifts away from the tap, in radii of the jet. x: along the raft. y: across it.
+/// z: how much the point belongs to it, from 0 to 1.
+fn raft_at(position: vec2f) -> vec3f {
+  let delta = (position - params.jetOrigin.xy) / params.outlet.w;
+  let axis = params.raft.xy;
+  let along = dot(delta, axis);
+  let across = dot(delta, vec2f(-axis.y, axis.x));
+  let inside = smoothstep(0.3, 2.0, along) * (1.0 - smoothstep(3.0, 5.0, abs(across)));
+  return vec3f(along, across, inside * min(params.raft.z, 1.0));
 }
 
 /// Advance one whitewater particle by one step.
@@ -307,8 +319,16 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
     if (PACKED_FOAM) {
       // Bubbles grow in packing.wgsl. Here they burst: sooner in churning water, and sooner without other foam to hold them.
       // What is left is a speck like any other.
-      rest = whitewater_rest(particle.bits) + 0.5 / 63.0;
-      let strain = 1.5 * unrest * unrest + 5.0 * (1.0 - smooth_ramp(0.10, 0.34, layers));
+      rest = select(0.0, whitewater_rest(particle.bits) + 0.5 / 63.0, previousKind == 1u);
+      var strain = 1.5 * unrest * unrest + 5.0 * (1.0 - smooth_ramp(0.10, 0.34, layers));
+      if (params.outlet.w > 0.0) {
+        let radial = distance(particle.position.xy, params.jetOrigin.xy) / params.outlet.w;
+        // Neighbours shelter the caps of the raft until they reach its tip.
+        let raft = raft_at(particle.position.xy);
+        let outside = mix(smoothstep(2.8, 5.5, radial), 0.5 * smoothstep(9.0, 14.0, raft.x), raft.z);
+        let struck = smoothstep(0.25, 1.1, -flow.z);
+        strain = params.jet.z * (0.35 + 1.6 * unrest + 35.0 * struck + (1.0 + 18.0 * outside) * rest * rest);
+      }
       if (hash1(id ^ (params.stepIndex * 7919u)) < strain * longDt) {
         id = hash3(i32(id), i32(params.stepIndex), 41) & 0xffffffu;
         rest = 0.0;
@@ -353,6 +373,41 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
       // both steps so the intervening step cannot undo the correction.
       let motion = smooth_ramp(0.05, 0.18, length(flow.xy));
       particle.velocity = vec3f(drift.xy * motion, drift.z);
+      if (params.outlet.w > 0.0) {
+        let delta = particle.position.xy - params.jetOrigin.xy;
+        let radial = length(delta) / params.outlet.w;
+        let outward = delta / max(length(delta), 1e-5);
+        // Return limb of the plunging jet. Measure the actual downflow so
+        // suction stops when the last of the stream reaches the pool.
+        let centre = vec3f(params.jetOrigin.xy, params.jet.w);
+        let jet = smoothstep(0.25, 1.8, -sample_velocity(centre, vec3f(0)).z);
+        let raft = raft_at(particle.position.xy);
+        let suction =
+          params.jetOrigin.w
+            * jet
+            * smoothstep(1.2, 2.2, radial)
+            * (1.0 - smoothstep(3.5, 5.0, radial))
+            * (1.0 - 0.9 * raft.z);
+        // Resurfacing bubbles push out the raft, especially large caps.
+        let below = particle.position - vec3f(0, 0, params.dx);
+        let rising = smoothstep(-0.25, 0.15, sample_velocity(below, vec3f(0)).z + 0.10 * params.bubbleRise);
+        let supply = rising * smoothstep(0.05, 2.0, bubble_crowd(below)) * (1.0 - smoothstep(2.5, 5.0, radial));
+        let large = smoothstep(0.13, 0.36, rest * rest);
+        // A cap at the leading edge can have clear water directly below it.
+        // Include pressure transmitted through the raft from the plume behind.
+        let inner = centre + vec3f(outward * params.outlet.w * 1.5, -2.0 * params.dx);
+        let feed = smoothstep(0.02, 0.6, bubble_crowd(inner)) * (1.0 - smoothstep(3.0, 5.0, radial));
+        let pressure = supply * 0.08 + 0.04 * held + large * (0.28 * feed + 0.18 * held);
+        let drag = 0.32 * motion * (1.0 - 0.75 * large);
+        let lateral = drift.xy * drag + outward * (pressure - 0.25 * suction * (1.0 - 0.90 * large));
+        // The current slows down on its way, so that caps crowd together and merge downstream.
+        let current = params.raft.xy * mix(0.34, 0.04, smoothstep(2.0, 11.0, raft.x));
+        // Draw its edges inwards near the jet only. Further out the caps spread by pushing each other aside.
+        let inwards = vec2f(params.raft.y, -params.raft.x) * sign(raft.y);
+        let gather = inwards * 0.06 * smoothstep(1.2, 4.5, abs(raft.y)) * (1.0 - smoothstep(3.0, 8.0, raft.x));
+        let carried = (current + gather) * raft.z * max(params.raft.z, 1.0) * jet;
+        particle.velocity = vec3f(lateral + carried, drift.z);
+      }
       particle.position += particle.velocity * dt;
     } else if (COVE_FOAM) {
       // Carry the full drift through the intervening step. Applying both
@@ -389,21 +444,36 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
     if (PACKED_FOAM) {
       // Every bubble has its own time, wherever it is. If the edge aged faster, patches would melt from the outside in.
       ageing = 1.0;
+      if (params.outlet.w > 0.0) {
+        let raft = raft_at(particle.position.xy);
+        let far = smoothstep(0.08, 0.20, distance(particle.position.xy, params.jetOrigin.xy));
+        ageing += mix(6.0 * far, 2.0 * smoothstep(9.0, 14.0, raft.x) - 0.5, raft.z);
+      }
     }
     particle.life -= longDt / params.foamLife * ageing;
   } else {
     // --- Bubble: carried along and rising ---
 
-    // Whatever comes up later starts as fine foam.
-    rest = select(0.0, rest - longDt * 0.4 + hash1(id ^ (params.stepIndex * 13u)) / 63.0, PACKED_FOAM);
+    // A submerged parcel keeps its relative radius until it surfaces.
+    // Its exact volume is consumed by packing when the cap becomes visible.
+    rest = select(0.0, rest + 0.5 / 63.0, PACKED_FOAM && previousKind == 2u);
 
     // Big bubbles rise fast, fine ones linger as a milky cloud: 0.06 to 0.38 m/s. Few die before they surface.
-    particle.velocity =
-      sample_velocity(particle.position, particle.velocity) + vec3f(
-        0,
-        0,
-        (0.06 + 0.32 * pow(hash1(id), 2.0)) * params.bubbleRise,
-      );
+    var rise = select(0.06 + 0.32 * pow(hash1(id), 2.0), 0.06 + 0.32 * rest, rest > 0.0);
+    if (params.outlet.w > 0.0) {
+      // Tiny ones hang in the water and wait for others. Merged ones leave them behind.
+      rise = 0.04 + 0.30 * rest;
+    }
+    particle.velocity = sample_velocity(particle.position, particle.velocity) + vec3f(0, 0, rise * params.bubbleRise);
+    if (params.outlet.w > 0.0) {
+      let delta = particle.position.xy - params.jetOrigin.xy;
+      let radial = length(delta) / params.outlet.w;
+      let depth = (params.jet.w - particle.position.z) / params.outlet.w;
+      // The lower limb spreads the descending plume before buoyancy turns it upwards.
+      let turn = smoothstep(0.35, 1.7, depth) * (1.0 - smoothstep(1.0, 3.2, radial));
+      let down = smoothstep(0.05, 0.8, -particle.velocity.z + rise * params.bubbleRise);
+      particle.velocity += vec3f(delta / max(length(delta), 1e-5) * turn * down * 0.26 * params.jetOrigin.w, 0);
+    }
 
     // Next to rock, slide along it. The grid's velocity can point into the wall there, and the push out of the rock
     // below would then hold bubbles in place: thousands of them used to pile up in single points, which showed as
@@ -419,9 +489,16 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
     let crowd = bubble_crowd(particle.position);
     let random = hash3(i32(id), i32(params.stepIndex), 5);
     let jitter = vec3f(hash1(random), hash1(random + 1u), hash1(random + 2u)) * 2.0 - 1.0;
-    particle.position += jitter * 1.7 * sqrt(2.0 * 0.002 * smooth_ramp(3.0, 40.0, crowd) * longDt);
+    let diffusion = select(0.002, 0.0003, params.outlet.w > 0.0);
+    particle.position += jitter * 1.7 * sqrt(2.0 * diffusion * smooth_ramp(3.0, 40.0, crowd) * longDt);
 
-    particle.life -= longDt * 0.12 / params.bubbleLife;
+    var dissolving = 1.0;
+    if (params.outlet.w > 0.0) {
+      // Tiny bubbles that stray from the jet before they meet others dissolve.
+      let radial = distance(particle.position.xy, params.jetOrigin.xy) / params.outlet.w;
+      dissolving += 5.0 * smoothstep(2.5, 7.0, radial) * (1.0 - smoothstep(0.08, 0.25, rest));
+    }
+    particle.life -= longDt * 0.12 / params.bubbleLife * dissolving;
   }
 
   // --- Rock and walls ---

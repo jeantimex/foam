@@ -83,11 +83,12 @@ export class Picture {
     device.queue.writeBuffer(this.resources.faces as GPUBuffer, 0, faces);
   }
 
-  static async create(gpu: Gpu, tank: Promise<Tank>, canvas: HTMLCanvasElement): Promise<Picture> {
+  static async create(gpu: Gpu, tank: Promise<Tank>, canvas: HTMLCanvasElement, isTap: boolean): Promise<Picture> {
+    const fixture = isTap ? 'faucet' : 'noFixture';
     const context = canvas.getContext('webgpu')!;
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device: gpu.device, format });
-    const scene = ['common', 'records', 'grid', 'sink', 'faces', 'surroundings', 'boards', 'daylight'];
+    const scene = ['common', 'records', 'grid', 'sink', 'faces', 'surroundings', 'boards', fixture, 'daylight'];
     const foam = ['common', 'view', 'records', 'grid', 'pitsize'];
     const sprite = { vs: 'vs', fs: 'fs', strip: true };
     // Foam adds up in colour, and keeps the nearest speck in alpha.
@@ -95,6 +96,8 @@ export class Picture {
       color: { srcFactor: 'one', dstFactor: 'one' },
       alpha: { operation: 'max', srcFactor: 'one', dstFactor: 'one' },
     };
+    const sum: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one' };
+    const add: GPUBlendState = { color: sum, alpha: sum };
     const [ready, environment, wood, bounce, photons, ...draws] = await Promise.all([
       tank,
       loadEnvironment(gpu),
@@ -121,8 +124,9 @@ export class Picture {
       gpu.render([...foam, 'sink', 'surroundings', 'foamcontrols', 'basinfoam'], [{ format }]),
       gpu.render(['smooth'], [{ format }], { vs: 'vs', fs: 'fs' }),
       gpu.render([...foam, 'grains'], [{ format: HDR }], { ...sprite, depth: true }),
+      gpu.render([...foam, 'rising'], [{ format: HDR, blend: add }], sprite),
     ]);
-    const names = ['front', 'foam', 'pits', 'look', 'finish', 'smooth', 'grains'];
+    const names = ['front', 'foam', 'pits', 'look', 'finish', 'smooth', 'grains', 'rising'];
     const byName = Object.fromEntries(names.map((name, i) => [name, draws[i]!]));
     return new Picture(gpu, ready, context, environment, wood, bounce, photons, byName);
   }
@@ -153,7 +157,10 @@ export class Picture {
     floats.set([...camera.up, this.photonSpacing, ...camera.forward], 8);
     ints[15] = this.samples;
     floats.set([width, height], 16);
-    ints.set([...photonGrid, FACE_COUNT, BASIN_FACE_COUNT, this.bouncePass, this.mode], 18);
+    ints.set(
+      [...photonGrid, this.tank.isTap ? BASIN_FACE_COUNT : FACE_COUNT, BASIN_FACE_COUNT, this.bouncePass, this.mode],
+      18,
+    );
     floats.set([this.split * width, splitSlope(this.split, aspect), this.tank.foam.coverage], 24);
     this.gpu.device.queue.writeBuffer(this.resources.shot as GPUBuffer, 0, this.shotBytes);
   }
@@ -200,6 +207,7 @@ export class Picture {
     create('foamTexture', HDR);
     create('backingTexture', 'r8unorm');
     create('domeTexture', HDR);
+    create('risingTexture', HDR);
     create('domesDepth', 'depth32float');
     create('lightTexture', HDR);
     create('finishedTexture', navigator.gpu.getPreferredCanvasFormat());
@@ -304,6 +312,9 @@ export class Picture {
     if (tank.foam.coverage > 0 && (this.mode <= 1 || this.mode === 4 || this.split > 0)) {
       this.pass(encoder, 'foam', resources, ['foamTexture', 'backingTexture'], { sprites: FOAM_ARGS });
       this.pass(encoder, 'pits', resources, ['domeTexture'], { sprites: DOMES_ARGS, depth: 'domesDepth' });
+    }
+    if (tank.isTap && tank.foam.coverage > 0) {
+      this.pass(encoder, 'rising', resources, ['risingTexture'], { sprites: FOAM_ARGS });
     }
     this.pass(encoder, 'look', resources, ['lightTexture']);
     if (this.mode === 2 && this.split < 1) {

@@ -86,6 +86,9 @@ fn hit_steel(origin: vec3f, direction: vec3f, farthest: f32) -> Hit {
   let inverse = inverse_of(direction);
   for (var part = 0u; part < 2u; part++) {
     let isChute = part == 1u;
+    if (isChute && params.outlet.w > 0.0) {
+      break;
+    }
     let low = select(vec3f(-0.624, -0.601, -0.181), vec3f(-2.58, -0.252, 0.18), isChute);
     let high = select(vec3f(0.577, 0.601, 0.181), vec3f(-0.42, 0.252, 0.9), isChute);
     let range = box_range(origin, inverse, low, high);
@@ -107,7 +110,7 @@ fn hit_steel(origin: vec3f, direction: vec3f, farthest: f32) -> Hit {
         continue;
       }
       // The ends of the chute, the last two faces, have the shape of a U.
-      if (i + 2u >= shot.faceCount && uv.y > 0.3965 && abs(uv.x - 0.5) < 0.3894) {
+      if (isChute && i + 2u >= shot.faceCount && uv.y > 0.3965 && abs(uv.x - 0.5) < 0.3894) {
         continue;
       }
       hit = Hit(distance, i, uv);

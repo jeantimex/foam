@@ -24,11 +24,20 @@ fn milk(origin: vec3f, direction: vec3f, distance: f32, jitter: f32) -> vec4f {
   for (var i = 0; i < 8; i++) {
     let p = origin + direction * (reach * (f32(i) + jitter) / 8.0);
     let count =
-      0.4 * shot.foamCover * textureSampleLevel(volumeTexture, linearSampler, (p - TANK_ORIGIN) / size, 0.0).r;
+      select(0.4, 0.4 / TAP_PARCELS, params.outlet.w > 0.0)
+        * shot.foamCover
+        * textureSampleLevel(volumeTexture, linearSampler, (p - TANK_ORIGIN) / size, 0.0).r;
     // It levels off, so that dense clouds do not turn into solid white.
     let through = exp(-count / (1.0 + 0.012 * count) * reach / 8.0);
-    color += left * (1.0 - through) * MILK_LIGHT;
-    left *= through;
+    var transmission = through;
+    var scattered = MILK_LIGHT;
+    if (params.outlet.w > 0.0) {
+      // Unresolved microbubbles of the aerated jet. rising.wgsl draws the larger ones.
+      transmission = pow(through, 0.3 + 0.7 * params.jet.x);
+      scattered = vec3f(0.68, 0.66, 0.61);
+    }
+    color += left * (1.0 - transmission) * scattered;
+    left *= transmission;
   }
   return vec4f(color, left);
 }

@@ -67,7 +67,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       n = select(n, -n, dot(n, direction) > 0.0);
       share *= STEEL;
       let sunny = dot(n, SUN);
-      if (sunny > 0.0 && hit_steel(p + n * 1e-4, SUN, FAR).distance >= FAR) {
+      if (sunny > 0.0 && !sun_blocked(p + n * 1e-4)) {
         sum += share * SUNLIGHT * sunny / PI;
       }
     }

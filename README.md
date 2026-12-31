@@ -6,6 +6,22 @@ Foam is a real-time WebGPU simulation of the bubbles that form when a stream hit
 
 [![A stream falls into the steel basin beside a ribbon of foam, with live particle counts in the upper right](docs/images/hero.png)](https://jeantimex.github.io/foam/)
 
+## Compare the two scenes
+
+Open the gear and choose **Scene**. **Basin** starts empty and feeds water down a chute. **Water Tap** starts with a shallow pool in the same basin. A brushed steel faucet sends a round jet directly into the water. Switching scenes reloads the simulation. Press Play to follow the camera down to the impact, or open the demo with `?scene=tap`.
+
+For a controlled comparison, keep **Jet speed** at 1.65 m/s and **Jet radius** at 0.038 m. Try **Aeration** at 0, then at 0.8. A clear jet can still trap air on impact. The cloudy jet also releases bubbles around the impact point, where small caps collect and merge. Watch the leading edge of the cluster for larger, transparent bubbles.
+
+**Bubble size** scales the initial radius of submerged air parcels. **Burst rate** controls how quickly caps pop, even when the particles underneath survive. A larger jet radius increases the water supply quadratically, so the tap reaches its automatic shutoff sooner. Press **T** to toggle it manually.
+
+**Recirculation** scales a local approximation of the rolling current around the jet. The descending stream carries air into the pool. The submerged flow spreads outward and buoyancy carries bubbles up. At the surface, the return current pulls small bubbles back toward the jet. Fresh arrivals push the larger caps toward the outside, where their chance of bursting increases. A direct hit from the jet can also break a cap. At zero recirculation, the underlying velocity field still moves bubbles. To see the lag between injection and surfacing, turn off the tap and watch the remaining bubbles rise in Particles view.
+
+Under the tap, air starts as many bubbles of about 1–3 mm radius. [coalesce.wgsl](src/shaders/basin/coalesce.wgsl) lets those that meet under water combine their gas, most often in the crowd below the jet. Small bubbles rise slowly and large ones overtake them, so both reach the surface. [rising.wgsl](src/shaders/basin/rising.wgsl) draws each one where refraction shows it, dimmer and softer with depth. At the surface the same sphere pushes through as a growing cap, which can merge again or burst.
+
+**Raft drift** scales a surface current that carries bubbles towards the open side of the basin, away from the walls nearest the jet. The current slows downstream, so caps crowd together, merge and leave the largest ones near the tip. Its direction and speed are set by hand to resemble filmed rafts. They are not solved from the walls. At zero, caps stay in a round cluster at the jet.
+
+The workflow below describes Basin. Water Tap allows detached caps to survive away from dense foam and uses a separate growth limit. Its settings approximate filmed bubble motion and appearance.
+
 ## The idea
 
 ![Real foam floating over a rocky bed, with larger bubbles clustered inside patches of fine white foam](docs/images/real-foam-reference.png)
@@ -63,7 +79,11 @@ The strongest of the three contributions wins. This keeps the same collision fro
 
 ### 2. One particle can be spray, foam or a submerged bubble
 
-New [whitewater records](src/shaders/shared/records.wgsl) start as fine foam with the water’s velocity, a small position offset, an identity and a randomized life budget. [diffuse.wgsl](src/shaders/whitewater/diffuse.wgsl) samples the local water fill to decide how each record moves.
+Both scenes probe for water below the disturbance. At a tap impact, [plunge.wgsl](src/shaders/basin/plunge.wgsl) releases air into a filled cell below the estimated pool surface. In Basin the probe follows the incoming flow downwards. Thin sheets on the chute can still generate surface froth where the probe finds too little water.
+
+**Underwater merging.** Each submerged parcel carries an amount of gas proportional to its radius cubed. [coalesce.wgsl](src/shaders/basin/coalesce.wgsl) shifts a 3D grid every foam step and samples one candidate pair per hash bucket. The actual 3D distance and relative velocity determine whether the pair can merge. **Merge rate** controls the probability. The survivor inherits the combined volume and a volume-weighted position and velocity. Its new radius is `(r₁³ + r₂³)^(1/3)`. Two equal bubbles give a radius about 1.26 times the original. Sampling limits GPU work and can miss some contacts.
+
+Each [whitewater record](src/shaders/shared/records.wgsl) has a velocity, identity and randomized life budget. [diffuse.wgsl](src/shaders/whitewater/diffuse.wgsl) samples the local water fill to decide how each record moves. Larger parcels rise faster relative to the surrounding water. A sufficiently strong downward current can still carry them deeper.
 
 | Environment | State | Motion |
 | --- | --- | --- |
@@ -94,7 +114,7 @@ In moving water, **Foam spread** can stretch a patch into fine strands even when
 
 ![Three cases for cap contact. Stationary neighbours stay separate, a thin strand lacks support, and a closing pair in a dense patch can merge](docs/images/merging.svg)
 
-**Seeding.** A surface particle without a cap can try to grow one. [packing.wgsl](src/shaders/basin/packing.wgsl) first tests a probability of `birthRate × dt / 0.15` per packing attempt. Local density must reach **0.35 layers** by default. The proposed radius is 1–1.38 mm before quantization. If the cap would overlap an existing neighbour including the requested gap, the attempt fails.
+**Seeding.** A surface particle without a cap can try to grow one. [packing.wgsl](src/shaders/basin/packing.wgsl) first tests a probability of `birthRate × dt / 0.15` per packing attempt. Local density must reach **0.35 layers** by default in Basin. Its film seeds start at 1–1.38 mm before quantization, or larger if the parcel brings more gas from below. Water Tap requires a parcel of gas and uses its accumulated radius directly. If the cap would overlap an existing neighbour including the requested gap, the attempt fails. The parcel spends its stored gas only when it successfully exposes a cap.
 
 **Spacing.** [claim.wgsl](src/shaders/basin/claim.wgsl) snapshots positions and radii and keeps the largest cap in each 2 mm map cell. Caps more than 20 mm apart vertically ignore each other. For each nearby pair, the shader computes
 
@@ -300,7 +320,7 @@ Open the local URL printed by Vite and press **Play**. The demo starts paused.
 
 - Open **WebGPU Foam** with the gear in the upper left. The upper right shows the live total and rounded counts for water, foam and bubbles, and spray. Each particle counts once, even when hidden in the current view.
 - Press Play to follow the water automatically. Click or tap the scene to take control of the camera. Replay restores the automatic camera.
-- Drag to pan, Shift-drag to orbit, and scroll to zoom toward the pointer after taking control. Right-drag to stir.
+- Scroll during playback to take control and zoom toward the pointer. Drag to pan, Shift-drag to orbit, and right-drag to stir.
 - Press **Space** to pause or resume, **R** to replay and **T** to toggle the tap.
 - Keys 1 through 5 switch between Beauty, Clay, Particles, Wetness and Mesh. Drag the divider to compare a view with Beauty. Double-click the divider to center it.
 - Choose **Detail** to change the simulation grid and reload. **Resolution** changes rendering sharpness while keeping the same particles. Use `?detail=high` for the quality shown in the screenshots. Add `&solver=flip` or `&view=particles` to start with a different solver or view.

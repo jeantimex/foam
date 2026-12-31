@@ -10,6 +10,8 @@
 @group(1) @binding(6) var<storage, read> bounceSums: array<vec4f>;
 /// Sunlight on the steel that came through water (photons.wgsl).
 @group(1) @binding(7) var<storage, read> photonSums: array<u32>;
+/// Bubbles under water (rising.wgsl). Stays empty without the tap.
+@group(1) @binding(11) var risingTexture: texture_2d<f32>;
 
 /// Water surfaces that a ray may cross.
 const MOST_CROSSINGS = 8;
@@ -54,7 +56,7 @@ fn sun_through_water(face: u32, uv: vec2f) -> vec3f {
 /// in the photon map.
 fn direct_sun(p: vec3f, n: vec3f, checkWater: bool) -> f32 {
   let sunny = dot(n, SUN);
-  if (sunny <= 0.0 || hit_steel(p, SUN, FAR).distance < FAR) {
+  if (sunny <= 0.0 || sun_blocked(p)) {
     return 0.0;
   }
   if (checkWater && (water_density(p) > WATER_EDGE || hit_water(p, SUN, FAR, false, 0.0) < FAR)) {
@@ -94,6 +96,11 @@ struct Finish {
   base: vec3f,
 }
 
+fn reflected_fixture(origin: vec3f, direction: vec3f, t: f32) -> vec3f {
+  let p = origin + direction * t;
+  return fixture_light(p, direction, fixture_normal(p - params.outlet.xyz));
+}
+
 /// What a surface mirrors, as the mean of a few directions. `jitter` turns them, by up to one full turn for 1.
 fn gloss(
   p: vec3f,
@@ -128,7 +135,13 @@ fn gloss(
     let fresnel = finish.base + (1.0 - finish.base) * pow(1.0 - max(dot(toEye, halfway), 0.0), 5.0);
     let hit = hit_steel(p, out, FAR);
     var light = vec3f(0);
-    if (hit.distance < FAR) {
+    var mixer = FAR;
+    if (!inWater && finish.base.x > 0.1) {
+      mixer = fixture_distance(p, out, hit.distance);
+    }
+    if (mixer < FAR) {
+      light = reflected_fixture(p, out, mixer);
+    } else if (hit.distance < FAR) {
       let there = p + out * hit.distance;
       // Only the ground, which is very rough, needs to know where the sun falls on the steel.
       light =
@@ -225,16 +238,22 @@ fn brushed_steel(hit: Hit, p: vec3f, direction: vec3f, inWater: bool, turn: f32)
 }
 
 /// What the water mirrors, or what is seen past it: like the picture itself, but without more water.
-fn simple_scene(origin: vec3f, direction: vec3f) -> vec3f {
+/// Alpha marks the faucet so its silhouette can be brought out against the bright steel floor.
+fn simple_scene(origin: vec3f, direction: vec3f) -> vec4f {
   let hit = hit_steel(origin, direction, FAR);
   let floorDistance = hit_ground(origin, direction);
+  let mixer = fixture_distance(origin, direction, min(hit.distance, floorDistance));
+  if (mixer < FAR) {
+    return vec4f(reflected_fixture(origin, direction, mixer), 1.0);
+  }
   if (hit.distance < floorDistance) {
-    return matt_steel(hit, origin + direction * hit.distance, steel_normal(hit.face, direction), false, false);
+    return
+      vec4f(matt_steel(hit, origin + direction * hit.distance, steel_normal(hit.face, direction), false, false), 0.0);
   }
   if (floorDistance < FAR) {
-    return ground_glow(origin + direction * floorDistance, direction);
+    return vec4f(ground_glow(origin + direction * floorDistance, direction), 0.0);
   }
-  return surroundings(direction, 0.0);
+  return vec4f(surroundings(direction, 0.0), 0.0);
 }
 
 /// Everything seen along a ray from the eye. `turn` rotates the directions in which steel mirrors.
@@ -280,13 +299,36 @@ fn look(eye: vec3f, view: vec3f, jitter: f32, turn: f32) -> vec3f {
     }
 
     let p = origin + direction * water;
-    let n = water_normal(p);
+    var n = water_normal(p);
+    if (i == 0 && params.outlet.w > 0.0 && distance(p.xy, params.outlet.xy) < 4.0 * params.outlet.w) {
+      let level = p.z - params.jet.w - TANK_ORIGIN.z;
+      let radial = distance(p.xy, params.outlet.xy) / params.outlet.w;
+      let height = smoothstep(0.0, 0.055, level) * (1.0 - smoothstep(1.1, 1.6, radial));
+      // Break up the specular reflection where the submerged plume meets
+      // the surface. The volume follows the air particles when the tap stops.
+      let size = vec3f(textureDimensions(volumeTexture)) * 2.0 * params.dx;
+      let uv = (p - TANK_ORIGIN - vec3f(0, 0, params.dx)) / size;
+      let density = textureSampleLevel(volumeTexture, linearSampler, uv, 0.0).r;
+      let plume =
+        saturate(shot.foamCover)
+          * smoothstep(0.0, 0.5, density)
+          * (1.0 - smoothstep(2.4, 4.0, radial))
+          * (1.0 - height);
+      let field = p * 135.0 + vec3f(0, 0, params.time * 9.0);
+      let ripple = vec3f(noise(field), noise(field.yzx + 7.0), noise(field.zxy + 19.0));
+      n = normalize(n + ripple * params.jet.x * (0.10 * height + 0.65 * plume));
+      let bubbles = params.jet.x * (height * (0.38 + 0.12 * jitter) + plume * (0.16 + 0.2 * ripple.x));
+      color += share * bubbles * mix(vec3f(0.55, 0.54, 0.52), vec3f(0.95, 0.92, 0.85), plume);
+      share *= 1.0 - bubbles;
+    }
     let bent = bend(direction, n, inside);
     if (!inside) {
       let out = reflect(direction, select(n, -n, dot(n, direction) > 0.0));
-      let reflection = min(1.0, bent.mirrored * waterControls.reflections);
+      var reflection = min(1.0, bent.mirrored * waterControls.reflections);
       if (any(share * reflection > vec3f(0.004))) {
-        color += share * reflection * simple_scene(p + n * params.voxel, out);
+        let scene = simple_scene(p + n * params.voxel, out);
+        reflection += scene.a * (1.0 - reflection) * 0.16 * waterControls.reflections;
+        color += share * reflection * scene.rgb;
       }
       share *= 1.0 - reflection;
     }
@@ -294,13 +336,22 @@ fn look(eye: vec3f, view: vec3f, jitter: f32, turn: f32) -> vec3f {
     direction = bent.direction;
     inside = bent.inside;
   }
-  return color + share * simple_scene(origin, direction);
+  return color + share * simple_scene(origin, direction).rgb;
 }
 
 @fragment
 fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   if (shot_mode_at(pixel.xy) != 0u) {
     return inspect_view(pixel);
+  }
+  if (params.outlet.w > 0.0) {
+    let normal = textureLoad(normalTexture, vec2i(pixel.xy), 0);
+    if (normal.w < 0.0) {
+      let uv = pixel.xy / shot.resolution * vec2f(2, -2) + vec2f(-1, 1);
+      let ray = normalize(shot.forward + shot.tanHalfHeight * (uv.x * shot.aspect * shot.right + uv.y * shot.up));
+      let p = shot.eye + ray * textureLoad(depthTexture, vec2i(pixel.xy), 0).r;
+      return vec4f(fixture_light(p, ray, normalize(normal.xyz)), 1.0);
+    }
   }
   // Interleaved gradient noise: neighbouring pixels get values that are far apart.
   let random = fract(52.9829189 * fract(dot(floor(pixel.xy), vec2f(0.06711056, 0.00583715))));
@@ -314,5 +365,8 @@ fn main(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     sum +=
       min(look(shot.eye, direction, fract(0.15 * random + f32(i) * 0.38), 0.31 * f32(i) + 0.004 * random), vec3f(12));
   }
-  return vec4f(sum / f32(shot.samples), 1);
+  // Single bubbles under the tap. The surface above them keeps part of its reflection.
+  let bubble = textureLoad(risingTexture, vec2i(pixel.xy), 0);
+  let covered = 0.92 * (1.0 - exp(-1.2 * bubble.a)) * saturate(shot.foamCover);
+  return vec4f(mix(sum / f32(shot.samples), bubble.rgb / max(bubble.a, 1e-4), covered), 1);
 }

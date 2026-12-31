@@ -3,6 +3,24 @@
  */
 
 import type { Vec3 } from '../render/camera';
+import { smoothstep } from '../core/math';
+import { FAUCET_OUTLET } from './tank';
+
+/** Frame the whole tap, then follow the jet down to a close-up of the surface. */
+export function tapView(seconds: number): View {
+  const t = smoothstep(0.6, 6.5, seconds);
+  // Approach from the side so the broad window reflection stays off the impact.
+  const yaw = 0.74 + 0.6 * t;
+  const pitch = 0.34 + 0.61 * t;
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw),
+    h = Math.cos(pitch),
+    v = Math.sin(pitch);
+  const forward: Vec3 = [-s * h, c * h, -v];
+  const target = [FAUCET_OUTLET[0] - 0.08 + 0.035 * t, 0.23 - 0.13 * t, 0.397 - 0.329 * t];
+  const eye = target.map((a, i) => a - forward[i]! * (3.35 - 2.25 * t)) as Vec3;
+  return { eye, forward, right: [c, s, 0], up: [-s * v, c * v, h] };
+}
 
 /** Seconds between two entries of the path. */
 const SPACING = 20 / 24;

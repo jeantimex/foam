@@ -53,16 +53,31 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   motions[slot] = Motion(vec3f(0, 0, -tap.speed), 0.0, vec2f(0), vec2f(0), 0.0, 0.0, vec2f(0));
 }
 
-/// Mark every slot as unused and put all of them on the stack.
+/// Seed the faucet pool and put all remaining slots on the free stack.
 @compute @workgroup_size(256)
 fn empty_tank(@builtin(global_invocation_id) id: vec3u) {
   let i = list_index(id);
   if (i >= params.maxParticles) {
     return;
   }
-  particles[i].position = vec3f(-1);
-  freeSlots.slots[i] = i;
+  // Fill a shallow pool on a half-cell lattice for the direct faucet.
+  var filled = 0u;
+  if (params.outlet.w > 0.0) {
+    let spacing = 0.5 * params.dx;
+    let side = u32(1.05 / spacing);
+    filled = side * side * u32(0.098 / spacing);
+    if (i < filled) {
+      let cell = vec3u(i % side, (i / side) % side, i / (side * side));
+      let offset = (vec3f(cell) + 0.5 - vec3f(vec2f(f32(side) * 0.5), 0.0)) * spacing;
+      particles[i] = Particle(vec3f(3.0163, 1.08, 0.1443) + offset, hash3(i32(i), 9, 3) & ~HEAVY);
+      motions[i] = Motion();
+    }
+  }
+  if (i >= filled) {
+    particles[i].position = vec3f(-1);
+    freeSlots.slots[i - filled] = i;
+  }
   if (i == 0u) {
-    atomicStore(&freeSlots.count, i32(params.maxParticles));
+    atomicStore(&freeSlots.count, i32(params.maxParticles - filled));
   }
 }

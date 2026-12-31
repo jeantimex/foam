@@ -10,7 +10,7 @@ const chromePath = [
   '/usr/bin/chromium',
 ].find((path) => path && existsSync(path));
 
-function installHelpers() {
+export function installHelpers() {
   app.setPaused(true);
   const { device } = app.gpu;
   const queue = device.queue;

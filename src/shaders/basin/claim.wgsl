@@ -25,8 +25,8 @@ fn main(@builtin(global_invocation_id) invocation: vec3u) {
   }
   pits[index] = vec4f(particle.position, radius);
   if (radius > 0.0) {
-    let side = params.foamMapSize * PIT_SPOTS;
-    let cell = min(vec2u(max(particle.position.xy, vec2f(0)) / params.foamMapCell * f32(PIT_SPOTS)), side - 1u);
-    atomicMax(&pitSpots[cell.y * side.x + cell.x], (u32(radius / LARGEST_PIT * 16383.0) << 18u) | index);
+    let side = params.foamMapSize * spots_per_cell();
+    let cell = min(vec2u(max(particle.position.xy, vec2f(0)) / params.foamMapCell * f32(spots_per_cell())), side - 1u);
+    atomicMax(&pitSpots[cell.y * side.x + cell.x], (u32(radius / max_cap() * 16383.0) << 18u) | index);
   }
 }

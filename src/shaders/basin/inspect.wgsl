@@ -43,6 +43,6 @@ fn inspect_view(pixel: vec4f) -> vec4f {
   }
   // Clay removes reflections and transparency to reveal the water silhouette.
   let shade = select(0.13, CLAY_WATER, water) * clay_light(n);
-  let shadow = select(0.62, 1.0, hit_steel(p + n * 0.001, SUN, FAR).distance >= FAR);
+  let shadow = select(0.62, 1.0, !sun_blocked(p + n * 0.001));
   return vec4f(vec3f(shade * select(shadow, 1.0, water)), 1);
 }

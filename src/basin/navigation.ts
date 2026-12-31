@@ -9,6 +9,7 @@ interface Point {
 }
 
 interface Scene {
+  readonly playing: boolean;
   readonly camera?: Camera;
   takeCamera(): Camera;
   picture: Picture;
@@ -105,10 +106,10 @@ export function connectPointer(canvas: HTMLCanvasElement, app: Scene): void {
     'wheel',
     async (event) => {
       event.preventDefault();
-      const camera = app.camera;
-      if (!camera) {
+      if (!event.deltaY || (!app.camera && !app.playing)) {
         return;
       }
+      const camera = app.takeCamera();
       const at = point(event);
       if (
         !wheel ||

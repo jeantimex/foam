@@ -40,6 +40,9 @@ struct Whitewater {
   bits: u32, // from the lowest: 2 bits kind (0 spray, 1 foam, 2 bubble), 24 bits random id, 6 bits rest (see below)
 }
 
+/// Parcels of air under the tap for each one that the birth rate of the basin would give.
+const TAP_PARCELS = 5.0;
+
 /// Random number that a particle of whitewater keeps for life.
 fn whitewater_id(bits: u32) -> u32 {
   return (bits >> 2u) & 0xffffffu;

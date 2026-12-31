@@ -3,6 +3,7 @@ import { MODES } from '../ui/views';
 import { TANK_QUALITY, type Tank, type TankQualityName, type TransferMethod } from './tank';
 
 interface QualityControls {
+  setScene(name: string): void;
   detail: TankQualityName;
   supported: TankQualityName[];
   resolutions: number[];
@@ -53,7 +54,14 @@ function choices<T extends string | number>(
   }
 }
 
-const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | 'reset', string> = {
+const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | keyof Tank['jet'] | 'reset', string> = {
+  speed: 'Exit speed in metres per second. A faster jet hits harder and fills the basin sooner.',
+  radius: 'Radius of the jet at the nozzle in metres. A wider jet delivers more water.',
+  aeration: 'Air carried by the jet. Try 0 for a clear stream or 1 for a cloudy stream with a dense bubble cluster.',
+  size: 'Radius scale of the air parcels entering the pool. Mergers add their volumes.',
+  circulation: 'Strength of the return current around the jet. At zero, the simulated water still carries bubbles.',
+  drift: 'Surface current that draws bubbles into a raft on the open side of the basin. Zero keeps a round cluster.',
+  burst: 'Higher rates make clear caps pop sooner. Their fine foam carriers can survive.',
   particleSize:
     'Particles view only. Shrink blue water dots to see mint foam and pale bubbles. Zero hides the water dots.',
   waterColor: 'Tints deeper water more strongly than shallow drops. White leaves clear water untinted.',
@@ -88,7 +96,7 @@ const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | 'reset', s
   stirRadiusCm: 'Sets how wide a patch of water you move with a right-button drag, in centimetres.',
   stirFoam: 'Adds foam where stirred water slows and tumbles. Zero keeps only natural wave foam.',
   birthRate: 'Controls how readily new bubbles appear in dense foam during playback.',
-  mergeRate: 'Higher values make bubbles more likely to merge when pressed together.',
+  mergeRate: 'Higher values promote merging both on the way up and at the surface.',
   largeGrowth: 'Helps larger bubbles merge in dense foam. Try 5–8 during playback. The original setting was 2.1.',
   wallSpacing: 'Sets the target gap between bubble rims in millimetres. Lower it to pack them closer.',
   reset: 'Restore the initial water, solver and foam settings without restarting the simulation.',
@@ -96,7 +104,7 @@ const descriptions: Record<keyof Tank['foam'] | keyof Tank['water'] | 'reset', s
 
 /** Shading can be compared on a paused frame. Growth needs moving water. */
 export function basinPanel(
-  { water, foam }: Tank,
+  { water, foam, isTap, jet }: Tank,
   update: () => void,
   onView: (index: number) => void,
   quality: QualityControls,
@@ -111,6 +119,25 @@ export function basinPanel(
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" />
     </svg>
     <span>WebGPU Foam</span>`;
+  choices(
+    gui.$children,
+    'Scene',
+    ['basin', 'tap'],
+    isTap ? 'tap' : 'basin',
+    (name) => (name === 'tap' ? 'Water Tap' : 'Basin'),
+    'Switching scenes restarts the simulation.',
+    quality.setScene,
+  );
+  if (isTap) {
+    const faucet = gui.addFolder('Water Tap');
+    faucet.add(jet, 'speed', 0.6, 2.6, 0.05).name('Jet speed (m/s)');
+    faucet.add(jet, 'radius', 0.026, 0.046, 0.001).name('Jet radius (m)');
+    faucet.add(jet, 'aeration', 0, 1, 0.01).name('Aeration');
+    faucet.add(jet, 'circulation', 0, 2, 0.05).name('Recirculation');
+    faucet.add(jet, 'drift', 0, 2, 0.05).name('Raft drift');
+    faucet.add(jet, 'size', 0.5, 2, 0.05).name('Bubble size');
+    faucet.add(jet, 'burst', 0, 3, 0.05).name('Burst rate');
+  }
   const views = document.createElement('div');
   views.className = 'basin-views';
   views.setAttribute('role', 'group');

@@ -271,7 +271,8 @@ fn main(@builtin(position) place: vec4f) -> @location(0) vec4f {
     min(1.0, sqrt(view.foamCover))
       * max(smooth_ramp(0.3, 0.9, specks.r), smoothstep(0.0, 0.4, backing))
       * smooth_ramp(0.35, 0.65, surface.z);
-  if (surface.w > 0.5 && here > 0.0) {
+  let tapCap = params.outlet.w > 0.0 && textureLoad(domeTexture, pixel, 0).w > 0.0;
+  if (surface.w > 0.5 && (here > 0.0 || tapCap)) {
     let ray = pixel_ray(place.xy);
     let away = textureLoad(depthTexture, pixel, 0).r;
     let point = view.eye + ray * away;
@@ -279,6 +280,37 @@ fn main(@builtin(position) place: vec4f) -> @location(0) vec4f {
       return finish(light, place.xy);
     }
     let bubble = textureLoad(domeTexture, pixel, 0);
+    if (tapCap && mode == 0.0) {
+      // Clean water shows through a detached bubble. The two sides of the
+      // film reflect the studio, with a bright seam at grazing angles.
+      let facing = saturate(-dot(bubble.xyz, ray));
+      let fresnel = 0.085 + 0.915 * pow(1.0 - facing, 3.8);
+      let reflected = reflect(ray, bubble.xyz);
+      let environment = min(surroundings(reflected, 1.5), vec3f(18));
+      // Displace the transmitted image slightly towards the foot of the cap.
+      let up = normalize(vec3f(0, 0, 1) + 0.6 * surface.xyz);
+      let slope = bubble.xyz - up * dot(up, bubble.xyz);
+      let pixels = bubble.w / (away * dot(ray, view.forward) * view.pixelSize);
+      let offset = vec2f(dot(slope, view.right), -dot(slope, view.up)) * min(0.18 * pixels, 10.0);
+      let sampleAt = clamp(vec2i(place.xy + offset), vec2i(0), vec2i(view.resolution) - 1);
+      let water =
+        select(light, textureLoad(lightTexture, sampleAt, 0).rgb, textureLoad(normalTexture, sampleAt, 0).w > 0.5);
+      let air = smoothstep(0.25, 3.0, specks.r);
+      let transmitted = mix(mix(light, water, 0.65), vec3f(0.64, 0.62, 0.58), 0.24 * air) * controls.bubbleTint;
+      // Narrow meniscus at the base and a fine seam where adjacent normals meet.
+      let foot = 1.0 - smoothstep(0.0, 0.24, dot(up, bubble.xyz) - cap_sink(bubble.w));
+      let dx = textureLoad(domeTexture, pixel + vec2i(1, 0), 0);
+      let dy = textureLoad(domeTexture, pixel + vec2i(0, 1), 0);
+      let wall = 1.0 - min(dot(dx.xyz, bubble.xyz), dot(dy.xyz, bubble.xyz));
+      let seam = max(foot, smoothstep(0.55, 1.2, wall) * smoothstep(3.0, 8.0, pixels));
+      let strip = pow(saturate(dot(reflected, normalize(vec3f(-0.2, 0.45, 1)))), 100.0 / controls.arcWidth);
+      let sun = mix(0.45, 1.0, saturate(surface.w - 1.0));
+      let glass =
+        mix(transmitted, environment * controls.upperLight, fresnel) + sun * (1.5 * strip * controls.upperLight + seam
+          * controls.lowerLight
+          * (0.85 + light));
+      return finish(mix(light, glass, saturate(controls.opacity * view.foamCover)), place.xy);
+    }
     if (mode == 4.0) {
       var line = scene.a;
       var n = surface.xyz;
@@ -290,7 +322,7 @@ fn main(@builtin(position) place: vec4f) -> @location(0) vec4f {
       let face = 0.17 * clay_light(n);
       let mesh = vec3f(mix(face, 1.65, line));
       let film = max(smoothstep(0.8, 3.0, specks.r), backing);
-      return finish(mix(light, mesh, here * select(film, 1.0, bubble.w > 0.0)), place.xy);
+      return finish(mix(light, mesh, select(here * select(film, 1.0, bubble.w > 0.0), 1.0, tapCap)), place.xy);
     }
     let foam = foam_map(point.xy) * view.foamCover;
     if (mode == 1.0) {
@@ -301,7 +333,7 @@ fn main(@builtin(position) place: vec4f) -> @location(0) vec4f {
       let share = select(film, 1.0, bubble.w > 0.0);
       let relief = 1.0 + clamp(0.10 * specks.g + 0.12 * specks.b - 0.14 * specks.a, -0.22, 0.18);
       let clay = CLAY_FOAM * clay_light(n) * select(relief, 1.0, bubble.w > 0.0);
-      return finish(mix(light, vec3f(clay), share * here), place.xy);
+      return finish(mix(light, vec3f(clay), select(share * here, 1.0, tapCap)), place.xy);
     }
     let sunlit = clamp(surface.w - 1.0, 0.0, 1.0);
 

@@ -55,7 +55,7 @@ fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32
   // Packing pushes fine foam out of the cap's footprint. Keep a soft layer
   // around its base, fading into the neighbouring specks over a few mm.
   let cap = select(0.0, pit_radius(particle.bits), (particle.bits & 3u) == 1u);
-  let spread = min(1.65 * cap, WIDE_LUMP - cap);
+  let spread = min(1.65 * cap, max(0.002, WIDE_LUMP - cap));
   let backing = controls.backing * smoothstep(0.0, 0.0036, cap);
   out.cap = vec3f(cap, spread, backing);
   let radius = max(select(SPECK, WIDE_LUMP, out.lumps.x != 0.0), cap + spread);
@@ -68,6 +68,10 @@ fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32
   out.depth = projected.z;
   // It fades as its life runs out. Bubbles under water show less.
   out.strength = min(particle.life * 2.0, 1.0) * select(1.0, 0.5, (particle.bits & 3u) == 2u);
+
+  if (params.outlet.w > 0.0) {
+    out.strength *= 0.6 / TAP_PARCELS;
+  }
 
   out.offset = (vec2f(hash1(random + 5u), hash1(random + 6u)) - 0.5) * SPECK;
   out.pore = select(0.0, PORE * mix(0.5, 1.0, hash1(random + 3u)), hash1(random + 4u) < PORES);

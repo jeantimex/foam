@@ -24,6 +24,9 @@ fn sink_distance(p: vec3f) -> f32 {
   let basinBlock = box_distance(basinPlace, vec3f(0.6, 0.6, 0.18));
   let basinRoom = box_distance(basinPlace - vec3f(0, 0, 0.9043), vec3f(0.5307, 0.5307, 1.0));
   let basin = max(basinBlock, -basinRoom);
+  if (params.outlet.w > 0.0) {
+    return basin;
+  }
 
   // The chute lies along x and is tilted by 15 degrees.
   let fromStart = p - vec3f(-2.5785, 0.0, 0.7483);

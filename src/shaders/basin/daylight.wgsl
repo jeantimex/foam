@@ -37,9 +37,13 @@ fn highlight(n: vec3f, toEye: vec3f, toLight: vec3f, roughness: f32) -> f32 {
   return shape * masking * fresnel * nl;
 }
 
+fn sun_blocked(p: vec3f) -> bool {
+  return hit_steel(p, SUN, FAR).distance < FAR || fixture_distance(p, SUN, FAR) < FAR;
+}
+
 /// The sun, mirrored by the ground.
 fn ground_sun(p: vec3f, direction: vec3f) -> vec3f {
-  if (hit_steel(p, SUN, FAR).distance < FAR) {
+  if (sun_blocked(p)) {
     return vec3f(0);
   }
   return SUNLIGHT * highlight(vec3f(0, 0, 1), -direction, SUN, GROUND_ROUGHNESS);
@@ -59,7 +63,11 @@ fn ground_light(p: vec3f) -> vec3f {
     let height = 0.05 * exp2(f32(i) * 1.1);
     open -= 0.24 * clamp(1.0 - sink_distance(p + vec3f(0, 0, height)) / height, 0.0, 1.0);
   }
-  let sunny = select(SUN.z, 0.0, hit_steel(p + vec3f(0, 0, 2e-4), SUN, FAR).distance < FAR);
+  if (params.outlet.w > 0.0) {
+    let base = params.outlet.xy + vec2f(0, 0.59);
+    open *= 0.42 + 0.58 * smoothstep(0.09, 0.20, distance(p.xy, base));
+  }
+  let sunny = select(SUN.z, 0.0, sun_blocked(p + vec3f(0, 0, 2e-4)));
   return sky_light() * open + SUNLIGHT * sunny;
 }
 

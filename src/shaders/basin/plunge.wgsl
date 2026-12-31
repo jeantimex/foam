@@ -20,6 +20,7 @@
 @group(0) @binding(5) var<storage, read_write> whitewater: array<Whitewater>;
 /// Number of slots handed out so far.
 @group(0) @binding(6) var<storage, read_write> whitewaterHead: atomic<u32>;
+@group(0) @binding(8) var<storage, read_write> airVolume: array<f32>;
 
 /// Births per second and litre of water in a hard plunge, with a pool of 1.4 million. In a larger pool each particle
 /// stands for less foam.
@@ -74,7 +75,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       min(fillLevels[cell + 2u * strides.x], fillLevels[cell - 2u * strides.x]),
       min(fillLevels[cell + 2u * strides.y], fillLevels[cell - 2u * strides.y]),
     );
-  if (fillLevels[cell] < 0.35 || min(above, aside) > 0.4) {
+  let faucet = params.outlet.w > 0.0;
+  // The falling column carries air, but releases it only at the pool.
+  if (faucet && position.z > params.jet.w + 1.5 * params.dx) {
+    return;
+  }
+  let impact =
+    faucet
+      && distance(position.xy, params.jetOrigin.xy) < 1.6 * params.outlet.w
+      && abs(position.z - params.jet.w) < 1.5 * params.dx
+      && motions[i].velocity.z < -0.32;
+  if (!impact && (fillLevels[cell] < 0.35 || min(above, aside) > 0.4)) {
     return;
   }
 
@@ -95,6 +106,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let waterAhead = fill_at(ahead);
   let plunges = smooth_ramp(PLUNGE.x, PLUNGE.y, slower) * smooth_ramp(0.5, 0.8, waterAhead) * mix(0.03, 1.0, deep);
   var trapped = max(plunges, controls.tumbleRate * TUMBLING_SHARE * tumbles * mix(0.3, 1.0, deep));
+  if (faucet) {
+    // Bubbles carried in the stream are released as the jet enters the pool.
+    // A clear jet still entrains air when it slows down hard enough.
+    trapped *= mix(0.035, 0.36, params.jet.x);
+    if (impact) {
+      trapped =
+        max(
+          trapped,
+          (0.025 + 1.2 * params.jet.x) * smoothstep(0.32, 1.5, -motion.velocity.z / controls.impactThreshold),
+        );
+    }
+  }
 
   // A wave can run ahead of the stirrer and break against slower water.
   // Measure convergence over the sample distance so grid detail doesn't set the threshold.
@@ -102,27 +125,39 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // Waves can break 20–40 cm away, independent of the stirrer's radius.
     let offset = position - params.pointer.xyz;
     let reach = 1.0 - smoothstep(0.2 * 0.2, 0.4 * 0.4, dot(offset, offset));
-    let impact = smoothstep(2.0, 8.0, slower / (2.5 * params.dx)) * smoothstep(0.32, 0.72, waterAhead);
+    let convergence = smoothstep(2.0, 8.0, slower / (2.5 * params.dx)) * smoothstep(0.32, 0.72, waterAhead);
     let breaking = smoothstep(0.20, 0.65, speed) * smoothstep(5.0, 22.0, tumbling);
-    trapped = max(trapped, 1.6 * controls.stirFoam * reach * impact * breaking);
+    trapped = max(trapped, 1.6 * controls.stirFoam * reach * convergence * breaking);
   }
 
   let litres = params.dx * params.dx * params.dx * 1000.0 / PARTICLES_PER_CELL;
   let expected = controls.airRate * BIRTH_RATE * f32(params.maxWhitewater) / 1.4e6 * trapped * litres * params.dt;
   let random = hash3(i32(i), i32(params.stepIndex), 29);
-  let count = min(u32(expected + hash1(random)), 8u);
+  // Under the tap air starts as many tiny bubbles. Larger ones only come from mergers (coalesce.wgsl).
+  let count = min(u32(expected * select(1.0, TAP_PARCELS, faucet) + hash1(random)), select(8u, 24u, faucet));
   for (var n = 0u; n < count; n++) {
     let seed = random + 97u * (n + 1u);
     let shift = vec3f(hash1(seed), hash1(seed + 1u), hash1(seed + 2u)) - 0.5;
     let life = min(0.1 - MEAN_LIFE * log(max(hash1(seed + 3u), 1e-4)), LONGEST_LIFE);
+    // Follow the incoming water into the pool. A shallow sheet on the
+    // chute may have no submerged cell; it can still carry surface froth.
+    let place = position + shift * params.dx;
+    let depth = params.dx * (0.9 + 0.8 * hash1(seed + 4u));
+    var below = place + depth * normalize(way - vec3f(0, 0, 1.1));
+    if (impact) {
+      below = vec3f(place.xy, params.jet.w - depth);
+    }
+    let submerged = fill_at(below) > 0.65;
+    if (faucet && !submerged) {
+      continue;
+    }
     let slot = atomicAdd(&whitewaterHead, 1u) % arrayLength(&whitewater);
-    // As foam: diffuse.wgsl turns it into bubbles where the water carries it down.
-    whitewater[slot] =
-      Whitewater(
-        position + shift * params.dx,
-        life,
-        motion.velocity,
-        whitewater_bits(1u, hash3(i32(seed), 3, 11), 0.0),
-      );
+    let u = hash1(seed + 5u);
+    // Most are close to the smallest size.
+    let radius = select(0.00082 * (0.7 + 0.6 * u), params.jet.y * (0.0007 + 0.0015 * u * u * u), faucet);
+    let size = select(0.0, radius / select(0.0024, 0.018, faucet), submerged);
+    airVolume[slot] = select(0.0, radius * radius * radius, submerged);
+    let bits = whitewater_bits(select(1u, 2u, submerged), hash3(i32(seed), 3, 11), size);
+    whitewater[slot] = Whitewater(select(place, below, submerged), life, motion.velocity, bits);
   }
 }

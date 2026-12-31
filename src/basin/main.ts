@@ -2,7 +2,7 @@
  * The basin demo: water from a tap runs down a chute and fills a basin. This file starts it, runs the frame loop and
  * connects mouse and keyboard: T turns the tap, R starts again, and the space bar pauses.
  *
- * It waits for Play before following the water. Pressing the scene hands the camera to the visitor.
+ * It waits for Play before following the water. Pressing the scene or zooming during playback takes control.
  */
 
 import { Gpu } from '../core/gpu';
@@ -11,7 +11,7 @@ import { Camera, type Limits, type Vec3 } from '../render/camera';
 import { MODES } from '../ui/views';
 import { connectSplit } from '../ui/split';
 import { particleCounter } from './census';
-import { filmView, type View } from './film';
+import { filmView, tapView, type View } from './film';
 import { connectPointer } from './navigation';
 import { basinPanel } from './panel';
 import { FIELD_OF_VIEW, Picture } from './picture';
@@ -69,6 +69,9 @@ function remember(key: string, value: string): void {
 class App {
   ready = false;
   private paused = false;
+  get playing(): boolean {
+    return !this.paused;
+  }
   private redraw = false;
   private view: View = filmView(0);
   /** The visitor's camera. Until there is one, the film runs. */
@@ -179,7 +182,7 @@ class App {
       canvas.width = width!;
       canvas.height = height!;
     }
-    this.view = this.camera ?? filmView(this.tank.time);
+    this.view = this.camera ?? (this.tank.isTap ? tapView(this.tank.time) : filmView(this.tank.time));
     this.picture.draw(this.view, waterMoved);
     if (waterMoved) {
       this.countParticles();
@@ -261,14 +264,21 @@ async function start(): Promise<void> {
     if (!detail) {
       throw new Error('This GPU cannot allocate the water grid. Try a device with larger WebGPU buffers.');
     }
-    const tank = Tank.create(gpu, TANK_QUALITY[detail], solver === 'flip' || solver === 'pic' ? solver : 'apic');
-    const picture = await Picture.create(gpu, tank, canvas);
+    const isTap = query.get('scene') === 'tap';
+    const tank = Tank.create(gpu, TANK_QUALITY[detail], solver === 'flip' || solver === 'pic' ? solver : 'apic', isTap);
+    const picture = await Picture.create(gpu, tank, canvas, isTap);
     const app = new App(gpu, await tank, picture);
     Object.assign(window, { app }); // for the console and for tests
 
     connectPointer(canvas, app);
     addEventListener('resize', () => app.requestDraw());
     connectSplit(divider, picture, () => app.requestDraw());
+    function reloadWith(key: string, value: string) {
+      const url = new URL(location.href);
+      url.searchParams.set(key, value);
+      url.searchParams.set('view', MODES[picture.mode]!.toLowerCase());
+      location.replace(url);
+    }
     const selectView = basinPanel(
       app.tank,
       () => app.updateSettings(),
@@ -280,12 +290,8 @@ async function start(): Promise<void> {
         resolution: app.resolution,
         setResolution: (percent) => app.setResolution(percent),
         setSolver: (method) => remember('solver', method),
-        setDetail: (name) => {
-          const url = new URL(location.href);
-          url.searchParams.set('detail', name);
-          url.searchParams.set('view', MODES[picture.mode]!.toLowerCase());
-          location.replace(url);
-        },
+        setDetail: (name) => reloadWith('detail', name),
+        setScene: (name) => reloadWith('scene', name),
       },
     );
     const requested = query.get('view')?.toLowerCase();

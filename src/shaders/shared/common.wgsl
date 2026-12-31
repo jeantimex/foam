@@ -102,6 +102,14 @@ struct Params {
   calmShare: f32,
   /// Length in seconds of a substep of that map.
   seaStep: f32,
+  // World-space outlet and radius. A zero radius selects the original chute.
+  outlet: vec4f,
+  // Aeration, bubble size multiplier, burst rate, nominal pool height in grid space.
+  jet: vec4f,
+  // Grid-space outlet and multiplier for the unresolved circulation around the jet.
+  jetOrigin: vec4f,
+  // xy: unit direction in which the raft of the tap drifts. z: strength of that current, 0 for a round cluster.
+  raft: vec4f,
 }
 
 /// Size of the simulated box in metres. Keep in step with DOMAIN in sim.ts.
