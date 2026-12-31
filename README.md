@@ -24,13 +24,45 @@ The workflow below describes Basin. Water Tap allows detached caps to survive aw
 
 ## Pour a glass of water
 
+![A tall glass on walnut boards fills with water. A stream splashes, drags in fine bubbles and ends, and the bubbles rise](docs/images/glass/pour.webp)
+
 Open the gear and choose **Glass** under **Scene**, or open [glass.html](glass.html), and press Play. Water pours into a tall glass with a heavy foot, in slow motion. The same liquid solver fills it, and everything is ten times as large as in life, which makes water move about three times slower. A stream drags fine bubbles under. They follow the currents, rise and gather at the waterline, and a last thread comes loose from the foot of the glass.
 
+![A stream falls into a half-full glass that stands on dark boards and mirrors a window in its thick foot](docs/images/glass/glass.jpg)
+
 - [fizz.wgsl](src/shaders/glass/fizz.wgsl) creates bubbles where fast water plunges into slower water, carries them and lets them burst.
-- [glassview.wgsl](src/shaders/glass/glassview.wgsl) follows each ray through air, glass and water with refraction, Fresnel reflection, total internal reflection and dispersion. Only totally reflected light is followed further. A partly mirrored ray shows the room directly.
+- [glassview.wgsl](src/shaders/glass/glassview.wgsl) follows each ray through air, glass and water with refraction, Fresnel reflection, total internal reflection and dispersion. A partly mirrored ray shows the room directly, and only totally reflected light is followed further. After several total reflections it fades to the mean light of the room, because a single ray would show as noise.
 - The room, the sun and the walnut boards are those of Basin ([surroundings.wgsl](src/shaders/basin/surroundings.wgsl), [boards.wgsl](src/shaders/basin/boards.wgsl)). The boards are enlarged four times, and the room is turned so that its window stands to the left.
 
 Press **T** to turn the stream on or off, **R** to start again, and drag with the right button to stir.
+
+### Why are there only little bubbles?
+
+![Close view of the glass: hundreds of separate, tiny bubbles below the churning surface](docs/images/glass/bubbles.jpg)
+
+Basin grows large caps and white foam. The glass shows only fine, separate bubbles, as a glass of clean water does. In life there are three reasons:
+
+1. **The plunge breaks air up.** Where the stream dives in, the water shears strongly and tears trapped air into small pieces.
+2. **Large bubbles do not stay.** They rise quickly and are gone within a moment. Small ones rise so slowly that the currents carry them all through the glass, so these are the ones you see.
+3. **Clean water makes no foam.** Soap, protein or dirt keeps the thin film around a bubble from draining. Without them a bubble bursts soon after it reaches the surface, before caps can crowd together, merge and grow.
+
+The scene builds in this result instead of deriving it. Bubbles are born with a radius of 1.7–4.2 mm, which is 0.17–0.42 mm in a glass of real size, and most are near the lower end. They do not merge, and at the surface they burst within seconds instead of joining a film. The solver does not simulate air, so a large pocket under the splash simply closes. Basin assumes water that holds foam: its bubbles gather in dense patches, support each other and merge ([how foam forms](#how-foam-forms)).
+
+### Settings of the glass
+
+Each row changes one setting and leaves the others at their defaults.
+
+| Setting | Low | Default | High | What changes |
+| --- | --- | --- | --- | --- |
+| **Stream**<br>0.3–1.6 | ![Thin stream, little water](docs/images/glass/stream-low.jpg)<br>0.4 | ![Default stream](docs/images/glass/default.jpg)<br>1 | ![Thick stream, nearly full glass](docs/images/glass/stream-high.jpg)<br>1.6 | Cross-section of the stream. All three pictures are taken after 3 seconds. A thicker stream fills the glass sooner and splashes higher. |
+| **Fill height**<br>0.4–1.05 | ![Glass filled less than half](docs/images/glass/fill-low.jpg)<br>0.5 | ![Glass filled to the default height](docs/images/glass/settled.jpg)<br>0.94 | ![Glass filled almost to the rim](docs/images/glass/fill-high.jpg)<br>1.05 | Height of the water at rest at which the stream stops, in metres of the enlarged scene. The rim is at 1.15. |
+| **Tiny bubbles**<br>0–2 | ![Splash without bubbles](docs/images/glass/bubbles-low.jpg)<br>0 | ![Default number of bubbles](docs/images/glass/default.jpg)<br>1 | ![Dense cloud of bubbles](docs/images/glass/bubbles-high.jpg)<br>2 | How readily air is dragged under. At 0 the water stays clear. |
+| **Bubble size**<br>0.5–2 | ![Very fine bubbles](docs/images/glass/size-low.jpg)<br>0.5 | ![Default bubbles](docs/images/glass/default.jpg)<br>1 | ![Bubbles of twice the size](docs/images/glass/size-high.jpg)<br>2 | Radius of bubbles born from now on. Larger ones also rise faster. |
+| **Rise speed**<br>0.2–3 | ![Many bubbles still hang in the water](docs/images/glass/rise-low.jpg)<br>0.2 | ![Some bubbles are left](docs/images/glass/rise-default.jpg)<br>1 | ![Hardly any bubbles are left](docs/images/glass/rise-high.jpg)<br>3 | How fast bubbles rise through the water. The pictures show the end of the stream: slow bubbles still hang in the water, and fast ones have left. |
+| **Dispersion**<br>0–4 | ![Foot of the glass without coloured edges](docs/images/glass/dispersion-low.jpg)<br>0 | ![Foot of the glass with faint coloured edges](docs/images/glass/dispersion-default.jpg)<br>1 | ![Foot of the glass with wide rainbows](docs/images/glass/dispersion-high.jpg)<br>4 | How far glass and water bend colours apart. Look at the edges in the foot. |
+| **Light**<br>0.2–2 | ![Dark scene](docs/images/glass/light-low.jpg)<br>0.4 | ![Default light](docs/images/glass/default.jpg)<br>1 | ![Bright scene](docs/images/glass/light-high.jpg)<br>1.8 | Brightness of the room and the sun. |
+
+Two more settings have no picture. **Speed** (0.1–1.5, default 1) changes the pace of time, and **Bubble glints** (0–2, default 1) the points of light on the bubbles. **Detail** sets the grid and the number of particles, and reloads the scene. The pictures use High.
 
 ## The idea
 
