@@ -6,16 +6,16 @@
  * through the water.
  */
 
-import type { Vec3 } from '../render/camera';
+import { cross, type Vec3 } from '../render/camera';
 
 /** Middle of the basin along x, and half its outer and inner width. */
-const MIDDLE = -0.0237;
+export const MIDDLE = -0.0237;
 const OUTER = 0.6;
-const INNER = 0.5307;
+export const INNER = 0.5307;
 /** Heights of the basin's underside, floor and rim. */
 const UNDERSIDE = -0.18;
-const FLOOR = -0.0957;
-const RIM = 0.18;
+export const FLOOR = -0.0957;
+export const RIM = 0.18;
 
 /** The chute: its upper lower corner, the directions along it and away from its floor, and its size. */
 const START: Vec3 = [-2.5785, 0, 0.7483];
@@ -82,12 +82,6 @@ const CHUTE_FACES: Face[] = [
 ];
 
 export const FACE_COUNT = BASIN_FACES.length + CHUTE_FACES.length;
-
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
 
 /** The faces as the shaders read them: `Face` in faces.wgsl. */
 export function faceData(): Float32Array<ArrayBuffer> {

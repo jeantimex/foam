@@ -4,7 +4,7 @@
 
 Foam is a real-time WebGPU simulation of the bubbles that form when a stream hits a pool. Watch the point of impact, then follow the white streaks downstream. The water turns white almost immediately. The larger, clear bubbles often appear later, away from the strongest part of the jet.
 
-There are two scenes, **Basin** and **Glass**. They share one water solver, one set of rules for bubbles and one settings panel, and differ in their values. **Foam**, the first setting, turns foam on or off in either.
+There are three scenes. **Basin** and **Glass** share one water solver, one set of rules for bubbles and one settings panel, and differ in their values. **Foam**, the first setting, turns foam on or off in either. **Bubble** shows [soap bubbles](#play-with-soap-bubbles) and has a simulation of its own.
 
 [![A stream falls into the steel basin beside a ribbon of foam, with live particle counts in the upper right](docs/images/hero.png)](https://jeantimex.github.io/foam/)
 
@@ -95,6 +95,25 @@ Each row changes one setting and leaves the others at their defaults.
 | **Light**<br>0.2–2 | ![Dark scene](docs/images/glass/light-low.jpg)<br>0.4 | ![Default light](docs/images/glass/default.jpg)<br>1 | ![Bright scene](docs/images/glass/light-high.jpg)<br>1.8 | Brightness of the room and the sun. |
 
 The panel has more settings, the same as in Basin ([parameter guide](#parameter-guide)). **Speed** (0.1–1.5, default 1) changes the pace of time, **Upper highlight** the points of light on the bubbles, and **Water color** and **Transparency** turn water into a coloured drink. **Detail** sets the grid and the number of particles, and reloads the scene. **Resolution** sets the sharpness of the picture. The pictures use High.
+
+## Play with soap bubbles
+
+![Two soap bubbles share a wall in the steel basin. Small bubbles float around them](docs/images/bubble/bubble.jpg)
+
+Choose **Bubble** under **Scene**, or open [bubble.html](bubble.html), and press Play. Two soap bubbles drift together on the water, share a wall, and become one.
+
+- **Drag** a bubble to pull it, **click** to poke it and **double-click** to pop it. Click the water to make a ripple. Drag beside the basin to look around and scroll to zoom. Touching a bubble or the water starts the playback.
+- **P** pops a bubble, **R** starts again and **Space** pauses. Keys 1 through 4 switch between Beauty, Clay, Mesh and Thickness.
+
+![A bubble bursts into fine drops](docs/images/bubble/pop.jpg)
+
+The bubbles do not use the water solver of the other scenes. They run on the CPU ([src/bubble/sim](src/bubble/sim)):
+
+- [film.ts](src/bubble/sim/film.ts) treats each film as a mesh. Surface tension pulls it tight while the air inside keeps its volume, so a lone bubble becomes half a ball, and joined ones meet at 120 degrees.
+- [flow.ts](src/bubble/sim/flow.ts) lets the liquid in a film swirl and drain. Its thickness gives the colours: [interference.ts](src/bubble/interference.ts) works them out from the wavelengths of light. The **Thickness** view shows it directly.
+- [burst.ts](src/bubble/sim/burst.ts) opens a hole that eats the film and throws off drops, and [water.ts](src/bubble/sim/water.ts) carries the waves.
+
+The steel, the wood, the room and the way light bounces between the walls are the same as in Basin ([steel.wgsl](src/shaders/basin/steel.wgsl), [bounce.wgsl](src/shaders/basin/bounce.wgsl)).
 
 ## Compare Basin and Glass
 

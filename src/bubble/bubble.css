@@ -1,0 +1,35 @@
+/*
+ * What the page of the bubbles has besides basin.css: the key to the colours of the Thickness view.
+ */
+
+#legend {
+  position: fixed;
+  right: max(26px, env(safe-area-inset-right));
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  width: 180px;
+  font-size: 12px;
+  text-shadow: 0 1px 2px #000d;
+  pointer-events: none;
+}
+
+#legend i {
+  flex-basis: 100%;
+  height: 8px;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #081d58, #253494, #225ea8, #1d91c0, #41b6c4, #7fcdbb, #c7e9b4, #fffab0);
+}
+
+#legend[hidden],
+.loading #legend {
+  display: none;
+}
+
+@media (max-width: 660px) {
+  #legend {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}

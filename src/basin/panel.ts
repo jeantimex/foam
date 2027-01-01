@@ -149,13 +149,8 @@ const descriptions: Record<Key | keyof Tank['jet'] | 'reset', string> = {
   reset: 'Restore the initial water, solver and foam settings without restarting the simulation.',
 };
 
-/** Shading can be compared on a paused frame. Growth needs moving water. Returns a function that chooses a view. */
-export function scenePanel<Detail extends string>(
-  { name: scene, settings, missing, views, jet }: Scene,
-  update: () => void,
-  onView: (index: number) => void,
-  quality: QualityControls<Detail>,
-) {
+/** An empty panel behind the gear. */
+export function createPanel(): GUI {
   const gui = new GUI({ title: 'WebGPU Foam', width: 300 });
   gui.domElement.id = 'panel';
   gui.$title.setAttribute('aria-label', 'WebGPU Foam settings');
@@ -166,6 +161,68 @@ export function scenePanel<Detail extends string>(
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" />
     </svg>
     <span>WebGPU Foam</span>`;
+  return gui;
+}
+
+/** The page of each scene. */
+export const SCENE_PAGES: Record<string, string> = { basin: './', glass: './glass.html', bubble: './bubble.html' };
+
+/** Buttons to go to another scene. */
+export function sceneButtons(gui: GUI, scene: string, setScene: (name: string) => void): void {
+  choices(
+    gui.$children,
+    'Scene',
+    // The tap is not ready yet: only ?scene=tap opens it.
+    scene === 'tap' ? ['basin', 'tap', 'glass', 'bubble'] : ['basin', 'glass', 'bubble'],
+    scene,
+    (name) => ({ basin: 'Basin', tap: 'Water Tap', glass: 'Glass', bubble: 'Bubble' })[name]!,
+    'Switching scenes restarts the simulation.',
+    setScene,
+  );
+}
+
+/** Buttons for the sharpness of the picture. */
+export function resolutionButtons(
+  gui: GUI,
+  {
+    resolutions,
+    resolution,
+    setResolution,
+  }: Pick<QualityControls<string>, 'resolutions' | 'resolution' | 'setResolution'>,
+): void {
+  choices(
+    gui.$children,
+    'Resolution',
+    resolutions,
+    resolution,
+    (value) => value + '%',
+    'Sharpness of the picture. Lower it if playback is slow. The simulation stays the same.',
+    setResolution,
+  );
+}
+
+/** Put a line of help below every setting. */
+export function explain(gui: GUI, help: (property: string) => string): void {
+  for (const controller of gui.controllersRecursive()) {
+    const line = document.createElement('div');
+    line.className = 'foam-help';
+    line.id = `foam-help-${controller.property}`;
+    line.textContent = help(controller.property);
+    controller.domElement.after(line);
+    for (const input of controller.domElement.querySelectorAll('input, button, select')) {
+      input.setAttribute('aria-describedby', line.id);
+    }
+  }
+}
+
+/** Shading can be compared on a paused frame. Growth needs moving water. Returns a function that chooses a view. */
+export function scenePanel<Detail extends string>(
+  { name: scene, settings, missing, views, jet }: Scene,
+  update: () => void,
+  onView: (index: number) => void,
+  quality: QualityControls<Detail>,
+) {
+  const gui = createPanel();
   /** Add a setting, or a greyed out line if this scene has no use for it. */
   const add = <Group extends keyof Settings>(
     parent: GUI,
@@ -185,16 +242,7 @@ export function scenePanel<Detail extends string>(
     return (isPlain ? parent.add(values, key, ...range) : parent.addColor(values, key)).name(name);
   };
 
-  choices(
-    gui.$children,
-    'Scene',
-    // The tap is not ready yet: only ?scene=tap opens it.
-    scene === 'tap' ? ['basin', 'tap', 'glass'] : ['basin', 'glass'],
-    scene,
-    (name) => ({ basin: 'Basin', tap: 'Water Tap', glass: 'Glass' })[name]!,
-    'Switching scenes restarts the simulation.',
-    quality.setScene,
-  );
+  sceneButtons(gui, scene, quality.setScene);
   if (jet) {
     const faucet = gui.addFolder('Water Tap');
     faucet.add(jet, 'speed', 0.6, 2.6, 0.05).name('Jet speed (m/s)');
@@ -234,15 +282,7 @@ export function scenePanel<Detail extends string>(
     quality.setDetail,
     quality.supported,
   );
-  choices(
-    gui.$children,
-    'Resolution',
-    quality.resolutions,
-    quality.resolution,
-    (value) => value + '%',
-    'Sharpness of the picture. Lower it if playback is slow. The simulation stays the same.',
-    quality.setResolution,
-  );
+  resolutionButtons(gui, quality);
 
   add(gui, 'foam', 'holds', 'Foam');
 
@@ -306,17 +346,7 @@ export function scenePanel<Detail extends string>(
   add(growth, 'foam', 'wallSpacing', 'Gap (mm)', 0.2, 1.5, 0.01);
   gui.onChange(update);
   gui.add({ reset: () => gui.reset() }, 'reset').name('Reset settings');
-  for (const controller of gui.controllersRecursive()) {
-    const help = document.createElement('div');
-    help.className = 'foam-help';
-    help.id = `foam-help-${controller.property}`;
-    help.textContent =
-      missing[controller.property as Key] ?? descriptions[controller.property as keyof typeof descriptions];
-    controller.domElement.after(help);
-    for (const input of controller.domElement.querySelectorAll('input, button, select')) {
-      input.setAttribute('aria-describedby', help.id);
-    }
-  }
+  explain(gui, (property) => missing[property as Key] ?? descriptions[property as keyof typeof descriptions]);
   gui.close();
   return selectView;
 }

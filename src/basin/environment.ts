@@ -56,13 +56,17 @@ function halve(pixels: Float32Array, width: number, height: number): Float32Arra
   return half;
 }
 
+/** Changes the photograph before it is used. */
+export type Retouch = (pixels: Float32Array, width: number, height: number) => void;
+
 /** Fetch the picture and upload it with smaller copies, which serve as blurred versions. */
-export async function loadEnvironment(gpu: Gpu): Promise<GPUTextureView> {
+export async function loadEnvironment(gpu: Gpu, retouch?: Retouch): Promise<GPUTextureView> {
   const response = await fetch(address);
   if (!response.ok) {
     throw new Error('The picture of the surroundings could not be loaded.');
   }
   let { width, height, pixels } = decode(new Uint8Array(await response.arrayBuffer()));
+  retouch?.(pixels, width, height);
   const mipLevelCount = Math.log2(height) + 1;
   const texture = gpu.device.createTexture({
     label: 'environment',

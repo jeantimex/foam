@@ -103,8 +103,8 @@ export class Picture {
       loadEnvironment(gpu),
       loadWood(gpu),
       gpu.compute([...scene, 'bounce']),
-      gpu.compute([...scene, 'tankwater', 'photons']),
-      gpu.render([...scene, 'tankwater', 'front'], [{ format: HDR }, { format: 'r32float' }]),
+      gpu.compute([...scene, 'refraction', 'tankwater', 'landing', 'photons']),
+      gpu.render([...scene, 'refraction', 'tankwater', 'front'], [{ format: HDR }, { format: 'r32float' }]),
       gpu.render(
         [...foam, 'foamcontrols', 'specks'],
         [
@@ -118,7 +118,7 @@ export class Picture {
         depth: true,
       }),
       gpu.render(
-        [...scene, 'tankwater', 'milk', 'watercontrols', 'wireframe', 'inspect', 'basinview'],
+        [...scene, 'refraction', 'tankwater', 'steel', 'milk', 'watercontrols', 'wireframe', 'inspect', 'basinview'],
         [{ format: HDR }],
       ),
       gpu.render([...foam, 'sink', 'surroundings', 'foamcontrols', 'film', 'basinfoam'], [{ format }]),

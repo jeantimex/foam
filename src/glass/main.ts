@@ -7,7 +7,7 @@
 import { Gpu } from '../core/gpu';
 import { clamp } from '../core/math';
 import { sampler, showCounts } from '../basin/census';
-import { scenePanel, type Missing } from '../basin/panel';
+import { SCENE_PAGES, scenePanel, type Missing } from '../basin/panel';
 import { Camera, type Vec3 } from '../render/camera';
 import { connectSplit } from '../ui/split';
 import { MODES } from '../ui/views';
@@ -285,7 +285,7 @@ async function start(): Promise<void> {
           remember('view', VIEWS[app.picture.mode]!.toLowerCase());
           location.replace(remember('detail', name));
         },
-        setScene: () => location.assign('./'),
+        setScene: (name) => location.assign(SCENE_PAGES[name]!),
       },
     );
     document.documentElement.style.setProperty('--pictures', `url(${pictures})`);

@@ -1,0 +1,65 @@
+/*
+ * The basin, the floor and the water around the bubbles, by following a few rays per pixel.
+ */
+
+/// The bubbles as the water mirrors them: light, and the share that they hide.
+@group(2) @binding(6) var mirrorTexture: texture_2d<f32>;
+
+fn look(eye: vec3f, direction: vec3f, uv: vec2f, turn: f32, jitter: f32) -> vec3f {
+  let hit = hit_steel(eye, direction, FAR);
+  let floorDistance = hit_ground(eye, direction);
+  let water = hit_water(eye, direction);
+  if (water < hit.distance) {
+    let p = eye + direction * water;
+    let n = water_normal(p);
+    let bent = bend(direction, n, false);
+    let out = reflect(direction, n);
+    // The bubbles' mirror image was drawn for flat water, so shift it by the slope.
+    let shift = vec2f(dot(n, shot.right), dot(n.xy, normalize(direction.xy)) * 0.6);
+    let image =
+      textureSampleLevel(mirrorTexture, linearSampler, uv + 0.16 * shift * vec2f(1.0 / shot.aspect, -1.0), 0.0);
+    var above = simple_scene(p, out, 0.0);
+    if (!sun_blocked(p)) {
+      above += min(sun_disc(out), vec3f(200));
+    }
+    above = above * (1.0 - image.a) + image.rgb;
+    let below = steel_below(p, bent.direction);
+    let steel = brushed_steel(below.hit, below.p, bent.direction, true, turn);
+    // Clear water takes away a little red.
+    let tint = exp(-below.hit.distance * vec3f(0.42, 0.10, 0.07));
+    return mix(steel * tint, above, bent.mirrored);
+  }
+  if (hit.distance < floorDistance) {
+    return brushed_steel(hit, eye + direction * hit.distance, direction, false, turn);
+  }
+  if (floorDistance < FAR) {
+    return ground(eye + direction * floorDistance, direction, jitter);
+  }
+  return surroundings(direction, 0.0);
+}
+
+struct Seen {
+  @location(0) color: vec4f,
+  /// To the steel in metres, which hides bubbles behind it.
+  @location(1) distance: f32,
+}
+
+@fragment
+fn main(@builtin(position) pixel: vec4f) -> Seen {
+  // Interleaved gradient noise: neighbouring pixels get values that are far apart.
+  let random = fract(52.9829189 * fract(dot(floor(pixel.xy), vec2f(0.06711056, 0.00583715))));
+  var sum = vec3f(0);
+  var nearest = FAR;
+  for (var i = 0u; i < shot.samples; i++) {
+    let uv = (floor(pixel.xy) + fract(f32(i) * vec2f(0.7548777, 0.5698403) + 0.25)) / shot.resolution;
+    let place = uv * vec2f(2, -2) + vec2f(-1, 1);
+    let direction =
+      normalize(shot.forward + shot.tanHalfHeight * (place.x * shot.aspect * shot.right + place.y * shot.up));
+    if (i == 0u) {
+      nearest = hit_steel(shot.eye, direction, FAR).distance;
+    }
+    // A single glint must not outshine all other samples of its pixel.
+    sum += min(look(shot.eye, direction, uv, 0.31 * f32(i), fract(0.15 * random + f32(i) * 0.38)), vec3f(12));
+  }
+  return Seen(vec4f(sum / f32(shot.samples), 1.0), nearest);
+}

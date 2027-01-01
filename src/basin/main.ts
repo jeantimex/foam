@@ -13,7 +13,7 @@ import { connectSplit } from '../ui/split';
 import { particleCounter } from './census';
 import { filmView, tapView, type View } from './film';
 import { connectPointer } from './navigation';
-import { scenePanel } from './panel';
+import { SCENE_PAGES, scenePanel } from './panel';
 import { FIELD_OF_VIEW, Picture } from './picture';
 import { supportsDetail, Tank, TANK_QUALITY, type TankQualityName } from './tank';
 
@@ -241,7 +241,8 @@ async function start(): Promise<void> {
         setResolution: (percent) => app.setResolution(percent),
         setSolver: (method) => remember('solver', method),
         setDetail: (name) => reloadWith('detail', name),
-        setScene: (name) => (name === 'glass' ? location.assign('./glass.html') : reloadWith('scene', name)),
+        setScene: (name) =>
+          name === 'basin' || name === 'tap' ? reloadWith('scene', name) : location.assign(SCENE_PAGES[name]!),
       },
     );
     const requested = query.get('view')?.toLowerCase();

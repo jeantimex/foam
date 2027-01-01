@@ -26,7 +26,7 @@ const slimShaders = () => ({
   },
 });
 
-// Two pages: the basin with its tap, and the glass.
-const input = ['index.html', 'glass.html'];
+// Three pages: the basin with its tap, the glass, and the soap bubbles.
+const input = ['index.html', 'glass.html', 'bubble.html'];
 
 export default defineConfig({ base: './', plugins: [slimShaders()], build: { rollupOptions: { input } } });

@@ -7,9 +7,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node test/basin.mjs && node test/glass.mjs",
+    "test": "node test/basin.mjs && node test/glass.mjs && node test/bubble.mjs",
     "check:basin": "node test/basin.mjs",
     "check:glass": "node test/glass.mjs",
+    "check:bubble": "node test/bubble.mjs",
     "lint": "oxlint",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

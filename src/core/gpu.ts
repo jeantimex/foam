@@ -35,8 +35,15 @@ const joinShaders = (names: string[]) =>
     })
     .join('\n');
 
-/** Textures of the format r32float cannot be filtered. These shader names always hold one. */
-const UNFILTERABLE = new Set(['previousDepth', 'rockDepthTexture', 'depthTexture']);
+/** Textures with 32 bits per number cannot be filtered. These shader names always hold one. */
+const UNFILTERABLE = new Set([
+  'previousDepth',
+  'rockDepthTexture',
+  'depthTexture',
+  'waterMap',
+  'waterShape',
+  'steelDistance',
+]);
 
 /** Finds binding declarations: group, binding, address space, name and type. Line breaks may be anywhere. */
 const BINDING_PATTERN = /@group\((\d)\)\s+@binding\((\d+)\)\s+var(?:<([^>]+)>)?\s+(\w+):\s+([^;]+);/g;
@@ -81,8 +88,14 @@ interface RenderOptions {
   constants?: Record<string, number>;
   /** Draw triangle strips: four vertices make a sprite. */
   strip?: boolean;
-  /** Use and write a depth buffer. */
-  depth?: boolean;
+  /** Draw lines, two vertices each. */
+  lines?: boolean;
+  /** Use and write a depth buffer, or use it in another way. */
+  depth?: boolean | Partial<GPUDepthStencilState>;
+  /** What the vertex shader reads from vertex buffers. */
+  buffers?: GPUVertexBufferLayout[];
+  /** Samples per pixel of the targets. */
+  samples?: number;
 }
 
 /** A healthy graphics driver compiles a small shader within this time, in milliseconds. Usually it takes 20 to 80. */
@@ -279,7 +292,7 @@ export class Gpu {
   }
 
   private async compileDraw(shaders: string[], targets: GPUColorTargetState[], options: RenderOptions): Promise<Draw> {
-    const { vs, fs, constants, strip, depth } = options;
+    const { vs, fs, constants, strip, lines, depth, buffers, samples } = options;
     const program = this.program(
       vs ? shaders : ['fullscreen', ...shaders],
       GPUShaderStage.FRAGMENT | (vs ? GPUShaderStage.VERTEX : 0),
@@ -288,10 +301,13 @@ export class Gpu {
     const pipeline = await this.device.createRenderPipelineAsync({
       label: shaders.at(-1)!,
       layout: program.layout,
-      vertex: { module: program.module, entryPoint: vs ?? 'vs', constants: options.vertexConstants },
+      vertex: { module: program.module, entryPoint: vs ?? 'vs', constants: options.vertexConstants, buffers },
       fragment: { module: program.module, entryPoint: fs ?? 'main', constants, targets },
-      primitive: { topology: strip ? 'triangle-strip' : 'triangle-list' },
-      depthStencil: depth ? { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' } : undefined,
+      primitive: { topology: lines ? 'line-list' : strip ? 'triangle-strip' : 'triangle-list' },
+      depthStencil: depth
+        ? { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', ...(depth === true ? {} : depth) }
+        : undefined,
+      multisample: { count: samples },
     });
     return { pipeline, slots: program.slots, layouts: program.layouts };
   }
