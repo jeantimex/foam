@@ -37,6 +37,15 @@ const MAX_WAVE_PUSH = 2;
 /** Speed of the water under the air that rushes out of a bursting bubble */
 const PUFF = 0.55;
 
+/** Rings per large dome. The smaller of the two has 80% as many. */
+export const BUBBLE_QUALITY = {
+  lite: { rings: 19, foamRings: 6, rippleSize: 512 },
+  low: { rings: 22, foamRings: 7, rippleSize: 640 },
+  medium: { rings: 25, foamRings: 8, rippleSize: 768 },
+  high: { rings: 28, foamRings: 9, rippleSize: 896 },
+  ultra: { rings: 31, foamRings: 10, rippleSize: 1024 },
+};
+
 export class World {
   films: Film[] = [];
   /** Films on their way out */
@@ -51,7 +60,7 @@ export class World {
   private substep = 0;
   time = 0;
 
-  constructor() {
+  constructor(readonly detail: keyof typeof BUBBLE_QUALITY) {
     this.reset();
   }
 
@@ -64,7 +73,9 @@ export class World {
     this.wallAge = 0;
     this.bursts = [];
     this.spray.clear();
-    this.films = [spawn(1, 31, -1.235, 0, 1.01, 0.3), spawn(0.8, 25, 1.78, -0.15, 0.99, -0.36)];
+    // Fewer rings reduce work on every 480 Hz step. Keep the edge lengths similar so the two meshes join cleanly.
+    const { rings } = BUBBLE_QUALITY[this.detail];
+    this.films = [spawn(1, rings, -1.235, 0, 1.01, 0.3), spawn(0.8, Math.round(0.8 * rings), 1.78, -0.15, 0.99, -0.36)];
     this.foam.reset(this.films);
     this.water.settle(this.films, this.foam.bubbles);
   }

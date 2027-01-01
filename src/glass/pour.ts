@@ -31,6 +31,7 @@ interface PourQuality {
 
 export const POUR_QUALITY = {
   lite: { dx: 0.0185, dt: 1 / 120, sweeps: 24, smoothing: 1, bubbles: 6144 },
+  low: { dx: 0.0165, dt: 1 / 240, sweeps: 25, smoothing: 2, bubbles: 8192 },
   medium: { dx: 0.0145, dt: 1 / 240, sweeps: 26, smoothing: 4, bubbles: 10240 },
   high: { dx: 0.0115, dt: 1 / 240, sweeps: 32, smoothing: 7, bubbles: 16384 },
   ultra: { dx: 0.0095, dt: 1 / 240, sweeps: 40, smoothing: 8, bubbles: 20480 },

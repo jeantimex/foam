@@ -1,3 +1,4 @@
+import { levels, type Detail } from '../ui/quality';
 import GUI, { type Controller } from 'lil-gui';
 import type { Tank, TransferMethod } from './tank';
 
@@ -16,16 +17,32 @@ interface Scene {
   jet?: Tank['jet'];
 }
 
-interface QualityControls<Detail extends string> {
+interface QualityControls {
   setScene(name: string): void;
-  details: Detail[];
   detail: Detail;
-  supported: Detail[];
+  supported?: Detail[];
   resolutions: number[];
   resolution: number;
   setResolution(percent: number): void;
   setDetail(name: Detail): void;
   setSolver(method: TransferMethod): void;
+}
+
+export function detailButtons(
+  gui: GUI,
+  quality: Pick<QualityControls, 'detail' | 'setDetail' | 'supported'>,
+  help: string,
+) {
+  choices(
+    gui.$children,
+    'Detail',
+    levels,
+    quality.detail,
+    (name) => name[0]!.toUpperCase() + name.slice(1),
+    help + ' Changing detail reloads the demo.',
+    quality.setDetail,
+    quality.supported,
+  );
 }
 
 export function choices<T extends string | number>(
@@ -184,11 +201,7 @@ export function sceneButtons(gui: GUI, scene: string, setScene: (name: string) =
 /** Buttons for the sharpness of the picture. */
 export function resolutionButtons(
   gui: GUI,
-  {
-    resolutions,
-    resolution,
-    setResolution,
-  }: Pick<QualityControls<string>, 'resolutions' | 'resolution' | 'setResolution'>,
+  { resolutions, resolution, setResolution }: Pick<QualityControls, 'resolutions' | 'resolution' | 'setResolution'>,
 ): void {
   choices(
     gui.$children,
@@ -216,11 +229,11 @@ export function explain(gui: GUI, help: (property: string) => string): void {
 }
 
 /** Shading can be compared on a paused frame. Growth needs moving water. Returns a function that chooses a view. */
-export function scenePanel<Detail extends string>(
+export function scenePanel(
   { name: scene, settings, missing, views, jet }: Scene,
   update: () => void,
   onView: (index: number) => void,
-  quality: QualityControls<Detail>,
+  quality: QualityControls,
 ) {
   const gui = createPanel();
   /** Add a setting, or a greyed out line if this scene has no use for it. */
@@ -272,16 +285,7 @@ export function scenePanel<Detail extends string>(
       update();
     },
   );
-  choices(
-    gui.$children,
-    'Detail',
-    quality.details,
-    quality.detail,
-    (name) => name[0]!.toUpperCase() + name.slice(1),
-    'Higher detail adds particles and uses more GPU memory. Changing detail reloads the demo.',
-    quality.setDetail,
-    quality.supported,
-  );
+  detailButtons(gui, quality, 'Higher detail adds particles and uses more GPU memory.');
   resolutionButtons(gui, quality);
 
   add(gui, 'foam', 'holds', 'Foam');

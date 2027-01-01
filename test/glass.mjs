@@ -2,9 +2,15 @@
 import assert from 'node:assert/strict';
 import { start } from './harness.mjs';
 
-const session = await start('/glass.html?detail=lite');
+const session = await start('/glass.html?details=lite');
 try {
   const { page } = session;
+  assert.match(
+    await page.$eval('#quality-message', (message) => message.textContent),
+    /You are viewing the Lite version/,
+  );
+  await page.click('#quality-close');
+  assert.equal(await page.$eval('#quality-notice', (notice) => notice.hidden), true);
   const look = (seconds) =>
     page.evaluate(async (until) => {
       const { pour, gpu } = app;
@@ -188,12 +194,21 @@ try {
           help: line.nextElementSibling?.textContent ?? '',
         })),
     );
+  const selectedDetail = () =>
+    page.$$eval(
+      '.choices',
+      (fields) =>
+        fields
+          .find((field) => field.querySelector('legend').textContent === 'Detail')
+          .querySelector('[aria-pressed="true"]').textContent,
+    );
   const here = await lines();
   assert.ok(here.length > 40, 'the settings are found');
   assert.ok(here.every(({ off, name, help }) => !off || name === 'FLIP damping' || help.startsWith('Only in Basin')));
   await press('Basin');
   await page.waitForFunction(() => window.app?.ready, { timeout: 90_000 });
   assert.equal(await page.evaluate(() => app.tank.isTap), false);
+  assert.equal(await selectedDetail(), 'Medium');
   const there = await lines();
   assert.deepEqual(
     there.map(({ name }) => name),
@@ -205,6 +220,11 @@ try {
   );
   await press('Glass');
   await page.waitForFunction(() => window.app?.ready && app.pour, { timeout: 90_000 });
+  assert.equal(await selectedDetail(), 'Medium');
+  await press('Low');
+  await page.waitForFunction(() => window.app?.ready && app.pour, { timeout: 90_000 });
+  assert.equal(await selectedDetail(), 'Low');
+  assert.equal(new URL(page.url()).searchParams.get('detail'), 'low');
   assert.deepEqual(session.errors, []);
 } finally {
   await session.close();

@@ -22,9 +22,13 @@ export class FoamMesh {
   readonly data: Float32Array<ArrayBuffer>;
   readonly triangles: Uint32Array<ArrayBuffer>;
   readonly edges: Uint32Array<ArrayBuffer>;
-  private readonly dome = createDome(1, 10);
+  private readonly dome;
 
-  constructor(private readonly stride: number) {
+  constructor(
+    private readonly stride: number,
+    rings: number,
+  ) {
+    this.dome = createDome(1, rings);
     const { positions, triangles } = this.dome;
     const count = positions.length / 3;
     const domeEdges = new Topology(count, Uint32Array.from(triangles)).edges;
@@ -51,12 +55,14 @@ export class FoamMesh {
     this.edges = Uint32Array.from(edges);
   }
 
-  update(bubbles: SmallBubble[], time: number): void {
+  /** Return the number of triangles in use, excluding spare dome and wall slots. */
+  update(bubbles: SmallBubble[], time: number): number {
     const { data, stride, dome } = this;
     const { positions } = dome;
     const count = positions.length / 3;
     data.fill(0);
-    let wall = MAX_SMALL * count * stride;
+    const wallStart = MAX_SMALL * count * stride;
+    let wall = wallStart;
     bubbles.forEach((b, index) => {
       // Cuts: direction to the neighbour, distance of the cut from the middle, and scale of the border
       const cuts: [number, number, number, number][] = [];
@@ -110,5 +116,7 @@ export class FoamMesh {
         );
       }
     });
+    const walls = (wall - wallStart) / ((WALL_STEPS + 2) * stride);
+    return bubbles.length * (dome.triangles.length / 3) + walls * WALL_STEPS;
   }
 }

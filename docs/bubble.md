@@ -30,7 +30,7 @@ Everything that moves runs on the CPU, in [src/bubble/sim](../src/bubble/sim). T
 
 | Part | How it is stored | Updates per second |
 | --- | --- | ---: |
-| Large bubbles | A mesh of triangles each. They start with 2,977 and 1,951 corners. | 480 |
+| Large bubbles | A mesh of triangles each. They start with 2,977 and 1,951 corners at Ultra, or 1,141 and 721 at Lite. | 480 |
 | Liquid in their film | Thickness and swirl at every corner | 60 |
 | Water | 161 × 161 heights | 120 |
 | Drops | Place, speed and radius | 480 |
@@ -142,6 +142,8 @@ Steel, wood, room and the light that bounces between the walls come from Basin (
 | Film colors | 1 | 0–1 | Strength of the colours. 1 is as in life, and at 0 the film is colourless. |
 
 **Resolution** sets the sharpness of the picture. Lower it if playback is slow.
+
+**Detail** sets the number of triangles in each bubble and the sharpness of the rings from falling drops. Phones start at Lite and computers at Medium. Ultra uses the original full mesh. Changing detail reloads the scene.
 
 Some things to try:
 

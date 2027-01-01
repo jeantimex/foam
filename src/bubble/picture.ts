@@ -14,7 +14,7 @@ import { FoamMesh } from './foammesh';
 import { interferenceTable, PATH_STEPS } from './interference';
 import { MAX_DROPS, MAX_IMPACTS } from './sim/spray';
 import { CELL, CREST, HALF_WIDTH, type Water } from './sim/water';
-import type { World } from './sim/world';
+import { BUBBLE_QUALITY, type World } from './sim/world';
 import { eyeOf, tanHalfHeight, viewProjection } from './view';
 
 // The same as in faces.wgsl.
@@ -38,7 +38,6 @@ const BOUNCE_PASSES_PER_PICTURE = 8;
 const PHOTON_GRID = [660, 420] as const;
 const PHOTON_SPACING = 0.002;
 const SUN_MASK_SIZE = [1320, 840];
-const RIPPLE_SIZE = 1024;
 
 const HDR: GPUTextureFormat = 'rgba16float';
 const PLAIN_DEPTH: GPUTextureFormat = 'depth24plus';
@@ -92,9 +91,7 @@ function hideLamps(pixels: Float32Array, width: number, height: number): void {
 }
 
 /** Mean over 3 x 3 points, the middle counting most */
-function soften(from: Float32Array, size: number): Float32Array {
-  const rows = new Float32Array(from.length);
-  const out = new Float32Array(from.length);
+function soften(from: Float32Array, size: number, rows: Float32Array, out: Float32Array): void {
   const last = size - 1;
   for (let r = 0; r < size; r++) {
     for (let c = 0, i = r * size; c < size; c++, i++) {
@@ -106,7 +103,6 @@ function soften(from: Float32Array, size: number): Float32Array {
       out[i] = (rows[r > 0 ? i - size : i] + 2 * rows[i] + rows[r < last ? i + size : i]) / 4;
     }
   }
-  return out;
 }
 
 /** Wait for shaders, by name. */
@@ -204,6 +200,8 @@ export class BubblePicture {
   split = 0.5;
   /** Rays per pixel for the basin and the water. */
   samples = 4;
+  /** Active bubble triangles, counted once across all rendering passes. */
+  triangleCount = 0;
   /** Brightness, and strength of the films' colours. */
   readonly look = { light: 1, colors: 1 };
 
@@ -222,11 +220,13 @@ export class BubblePicture {
   /** The camera, and its mirror image in the water. */
   private readonly eyes: [GPUBuffer, GPUBuffer];
   private readonly films: FilmStore;
-  private readonly foamMesh = new FoamMesh(STRIDE);
+  private readonly foamMesh: FoamMesh;
   private readonly foam: FilmDraw;
   private readonly drops: GPUBuffer;
   private readonly impacts: GPUBuffer;
   private readonly floor: Floor;
+  private readonly rows: Float32Array;
+  private readonly smoothed: Float32Array;
   private readonly shape: Float32Array<ArrayBuffer>;
   private readonly map: Float32Array<ArrayBuffer>;
 
@@ -262,6 +262,7 @@ export class BubblePicture {
         addressModeU: mode,
         addressModeV: mode,
       });
+    const { rippleSize, foamRings } = BUBBLE_QUALITY[world.detail];
     const faces = faceData();
     this.resources = {
       params: gpu.uniform('params', PARAMS_BYTES),
@@ -276,7 +277,7 @@ export class BubblePicture {
       waterMap: this.textures.waterMap.createView(),
       waterShape: this.textures.waterShape.createView(),
       interferenceTexture: interference.createView(),
-      rippleMap: texture('rippleMap', HDR, [RIPPLE_SIZE, RIPPLE_SIZE], RENDER_ATTACHMENT).createView(),
+      rippleMap: texture('rippleMap', HDR, [rippleSize, rippleSize], RENDER_ATTACHMENT).createView(),
       sunMask: texture('sunMask', 'r8unorm', SUN_MASK_SIZE, RENDER_ATTACHMENT).createView(),
     };
     device.queue.writeBuffer(this.resources.faces as GPUBuffer, 0, faces);
@@ -287,6 +288,7 @@ export class BubblePicture {
     this.eyes = [gpu.uniform('scene', SCENE_FLOATS * 4), gpu.uniform('mirroredScene', SCENE_FLOATS * 4)];
 
     this.films = new FilmStore(device);
+    this.foamMesh = new FoamMesh(STRIDE, foamRings);
     const { VERTEX, INDEX } = GPUBufferUsage;
     const { data, triangles, edges } = this.foamMesh;
     this.foam = {
@@ -299,6 +301,8 @@ export class BubblePicture {
     this.drops = gpu.buffer('drops', MAX_DROPS * 16, VERTEX);
     this.impacts = gpu.buffer('impacts', MAX_IMPACTS * 16, VERTEX);
     this.floor = createFloor(device);
+    this.rows = new Float32Array(size * size);
+    this.smoothed = new Float32Array(size * size);
     this.shape = new Float32Array(size * size * 4);
     this.map = new Float32Array(size * size * 4);
   }
@@ -412,7 +416,10 @@ export class BubblePicture {
 
     // Light bends with the slope, so steps between grid points that no eye would see in the surface itself
     // draw a mesh on the floor. Smooth them out.
-    const height = soften(soften(raw, size), size);
+    const { rows, smoothed: height } = this;
+    soften(raw, size, rows, height);
+    // Each pass reads all the rows before writing its result, so the second can reuse the first's output.
+    soften(height, size, rows, height);
     const { shape } = this;
     for (let r = 0; r < size; r++) {
       const [up, down] = [Math.max(r - 1, 0), Math.min(r + 1, size - 1)];
@@ -433,10 +440,12 @@ export class BubblePicture {
     const { queue } = this.gpu.device;
     this.uploadWater(water);
     this.films.keep([...films, ...bursts.map((burst) => burst.film)]);
-    this.foamMesh.update(foam.bubbles, time);
+    this.triangleCount = this.foamMesh.update(foam.bubbles, time);
     queue.writeBuffer(this.foam.vertices, 0, this.foamMesh.data);
     queue.writeBuffer(this.drops, 0, spray.drops, 0, spray.count * 4);
-    queue.writeBuffer(this.impacts, 0, spray.impacts);
+    if (spray.impactCount) {
+      queue.writeBuffer(this.impacts, 0, spray.impacts, 0, spray.impactCount * 4);
+    }
     return [
       ...films.map((film) => this.films.sync(film)),
       ...bursts.map((burst) => this.films.sync(burst.film, burst)),
@@ -526,10 +535,10 @@ export class BubblePicture {
     const resources = { ...this.resources, scene: this.eyes[0] };
 
     const rings = this.begin(encoder, ['rippleMap']);
-    if (late.drops) {
+    if (late.drops && this.world.spray.impactCount) {
       this.use(rings, late.drops.ripples, resources);
       rings.setVertexBuffer(0, this.impacts);
-      rings.draw(4, MAX_IMPACTS); // those without a size draw nothing
+      rings.draw(4, this.world.spray.impactCount);
     }
     rings.end();
 
@@ -605,6 +614,10 @@ export class BubblePicture {
     this.uploadShot(camera);
     this.uploadEyes(camera);
     const large = this.uploadWorld();
+    for (const mesh of large) {
+      // FilmDraw stores the index count used by drawIndexed.
+      this.triangleCount += mesh.triangleCount / 3;
+    }
     const encoder = gpu.device.createCommandEncoder();
     const output = this.context.getCurrentTexture().createView();
     this.paintBeauty(encoder, large, output);

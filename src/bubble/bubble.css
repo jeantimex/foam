@@ -1,10 +1,23 @@
 /*
- * What the page of the bubbles has besides basin.css: the key to the colours of the Thickness view.
+ * Bubble mesh statistics and the key to the colours of the Thickness view.
  */
 
 /* A double tap pops bubbles. Where it lands beside the picture, on a label for instance, it must not zoom either. */
 html {
   touch-action: manipulation;
+}
+
+#census {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  column-gap: clamp(12px, 4vw, 28px);
+}
+
+@media (max-width: 380px) {
+  #total,
+  #triangles {
+    font-size: 22px;
+  }
 }
 
 #legend {

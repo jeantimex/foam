@@ -9,13 +9,14 @@ import { Gpu } from '../core/gpu';
 import { clamp } from '../core/math';
 import { Camera, type Limits, type Vec3 } from '../render/camera';
 import { MODES } from '../ui/views';
+import { changeDetail, isPhone, levels, requestedDetail, showLiteNotice, showQualityNotice } from '../ui/quality';
 import { connectSplit } from '../ui/split';
 import { particleCounter } from './census';
 import { filmView, tapView, type View } from './film';
 import { connectPointer } from './navigation';
 import { SCENE_PAGES, scenePanel } from './panel';
 import { FIELD_OF_VIEW, Picture } from './picture';
-import { supportsDetail, Tank, TANK_QUALITY, type TankQualityName } from './tank';
+import { supportsDetail, Tank, TANK_QUALITY } from './tank';
 
 const LIMITS: Limits = { yaw: [-Infinity, Infinity], pitch: [0.06, 1.5], distance: [0.18, 9] };
 /** Steps that may be made up for in one frame. A slower computer shows slow motion instead. */
@@ -25,12 +26,6 @@ const canvas = element<HTMLCanvasElement>('view');
 const play = element<HTMLButtonElement>('play');
 const divider = element('split');
 const query = new URLSearchParams(location.search);
-const hints = (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData;
-const isPhone =
-  query.get('device') === 'phone' ||
-  hints?.mobile === true ||
-  /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
-  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 /** Size of the picture relative to the screen, in percent. Only the visitor changes it, never the load of the GPU. */
 const resolutions = [50, 75, 100];
 const usualResolution = isPhone ? 50 : 100;
@@ -194,10 +189,8 @@ async function start(): Promise<void> {
     };
     void gpu.device.lost.then(({ message: reason }) => fail(new Error(`The graphics device was lost. ${reason}`)));
     const solver = query.get('solver');
-    const levels = Object.keys(TANK_QUALITY) as TankQualityName[];
     const supported = levels.filter((name) => supportsDetail(name, gpu.device.limits));
-    const requestedDetail = query.get('detail')?.toLowerCase();
-    const preferred = levels.find((name) => name === requestedDetail) ?? (isPhone ? 'lite' : 'high');
+    const preferred = requestedDetail(query);
     const detail = supported.includes(preferred) ? preferred : supported.at(-1);
     if (!detail) {
       throw new Error('This GPU cannot allocate the water grid. Try a device with larger WebGPU buffers.');
@@ -210,9 +203,9 @@ async function start(): Promise<void> {
     connectPointer(canvas, app);
     addEventListener('resize', () => app.requestDraw());
     connectSplit(divider, picture, () => app.requestDraw());
-    function reloadWith(key: string, value: string) {
+    function changeScene(value: string) {
       const url = new URL(location.href);
-      url.searchParams.set(key, value);
+      url.searchParams.set('scene', value);
       url.searchParams.set('view', MODES[picture.mode]!.toLowerCase());
       location.replace(url);
     }
@@ -233,16 +226,15 @@ async function start(): Promise<void> {
       () => app.updateSettings(),
       (index) => app.setView(index),
       {
-        details: levels,
         detail,
         supported,
         resolutions,
         resolution: app.resolution,
         setResolution: (percent) => app.setResolution(percent),
         setSolver: (method) => remember('solver', method),
-        setDetail: (name) => reloadWith('detail', name),
+        setDetail: (name) => changeDetail(name, MODES[picture.mode]!),
         setScene: (name) =>
-          name === 'basin' || name === 'tap' ? reloadWith('scene', name) : location.assign(SCENE_PAGES[name]!),
+          name === 'basin' || name === 'tap' ? changeScene(name) : location.assign(SCENE_PAGES[name]!),
       },
     );
     const requested = query.get('view')?.toLowerCase();
@@ -285,22 +277,17 @@ async function start(): Promise<void> {
     app.setPaused(true);
     app.ready = true;
     document.body.classList.remove('loading');
-    if (isPhone || preferred !== detail) {
-      const notice = element('quality-notice');
-      const name = detail[0]!.toUpperCase() + detail.slice(1);
-      element('quality-message').textContent =
-        preferred !== detail
-          ? `Using ${name} detail because the requested grid exceeds this GPU’s buffer limit.`
-          : detail === 'lite'
-            ? 'Lite mode uses fewer particles for smoother playback on mobile. Tap the gear to adjust detail and resolution.'
-            : `${name} detail may be slow on mobile. Tap the gear and choose Lite for smoother playback.`;
-      notice.hidden = false;
-      const dismiss = () => {
-        notice.hidden = true;
-      };
-      element('quality-close').addEventListener('click', dismiss);
-      element('panel').addEventListener('click', dismiss, { once: true });
-      window.setTimeout(dismiss, 9000);
+    const name = detail[0]!.toUpperCase() + detail.slice(1);
+    const reason =
+      preferred !== detail
+        ? `Using ${name} detail because the requested grid exceeds this GPU’s buffer limit.`
+        : undefined;
+    if (detail === 'lite') {
+      showLiteNotice('Basin', reason);
+    } else if (reason || isPhone) {
+      showQualityNotice(
+        reason ?? `${name} detail may be slow on mobile. Tap the gear and choose Lite for smoother playback.`,
+      );
     }
     requestAnimationFrame(app.frame);
   } catch (error) {

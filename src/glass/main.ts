@@ -9,11 +9,12 @@ import { clamp } from '../core/math';
 import { sampler, showCounts } from '../basin/census';
 import { SCENE_PAGES, scenePanel, type Missing } from '../basin/panel';
 import { Camera, type Vec3 } from '../render/camera';
+import { changeDetail, isPhone, requestedDetail, showLiteNotice } from '../ui/quality';
 import { connectSplit } from '../ui/split';
 import { MODES } from '../ui/views';
 import pictures from './views.webp';
 import { GLASS_FOV, GlassPicture } from './picture';
-import { Pour, POUR_QUALITY, type PourQualityName } from './pour';
+import { Pour, POUR_QUALITY } from './pour';
 
 /** Show how many particles of water and how many tiny bubbles there are. */
 function particleCounter({ device }: Gpu, { resources, maxParticles }: Pour): () => void {
@@ -40,7 +41,6 @@ const canvas = element<HTMLCanvasElement>('view');
 const play = element<HTMLButtonElement>('play');
 const divider = element('split');
 const query = new URLSearchParams(location.search);
-const isPhone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 /** The views that make sense here. */
 const VIEWS = MODES.slice(0, 3);
 /** Size of the picture relative to the screen, in percent. Only the visitor changes it, never the load of the GPU. */
@@ -233,11 +233,10 @@ const MISSING: Missing = {
   wallSpacing: NO_CROWD,
 };
 
-function remember(key: string, value: string): URL {
+function remember(key: string, value: string): void {
   const url = new URL(location.href);
   url.searchParams.set(key, value);
   history.replaceState(null, '', url);
-  return url;
 }
 
 async function start(): Promise<void> {
@@ -252,9 +251,7 @@ async function start(): Promise<void> {
       element('bar').style.width = `${(done / requested) * 100}%`;
     };
     void gpu.device.lost.then(({ message }) => fail(new Error(`The graphics device was lost. ${message}`)));
-    const names = Object.keys(POUR_QUALITY) as PourQualityName[];
-    const usual = isPhone ? 'lite' : 'high';
-    const detail = names.find((name) => name === query.get('detail')) ?? usual;
+    const detail = requestedDetail(query);
     const solver = query.get('solver');
     const pour = Pour.create(gpu, POUR_QUALITY[detail], solver === 'flip' || solver === 'pic' ? solver : 'apic');
     const picture = await GlassPicture.create(gpu, pour, canvas);
@@ -270,9 +267,7 @@ async function start(): Promise<void> {
       },
       (index) => app.setView(index),
       {
-        details: names,
         detail,
-        supported: names,
         resolutions,
         resolution: app.resolution,
         setResolution: (percent) => {
@@ -281,10 +276,7 @@ async function start(): Promise<void> {
           app.requestDraw();
         },
         setSolver: (method) => remember('solver', method),
-        setDetail: (name) => {
-          remember('view', VIEWS[app.picture.mode]!.toLowerCase());
-          location.replace(remember('detail', name));
-        },
+        setDetail: (name) => changeDetail(name, VIEWS[app.picture.mode]!),
         setScene: (name) => location.assign(SCENE_PAGES[name]!),
       },
     );
@@ -318,6 +310,9 @@ async function start(): Promise<void> {
     app.draw(true);
     app.ready = true;
     document.body.classList.remove('loading');
+    if (detail === 'lite') {
+      showLiteNotice('Glass');
+    }
     requestAnimationFrame(app.frame);
   } catch (error) {
     fail(error);

@@ -6,6 +6,8 @@ Water, foam and soap bubbles, simulated in real time in the browser with WebGPU.
 
 There are three scenes. Switch between them under **Scene** in the settings, behind the gear. Each starts when you press **Play**.
 
+Under **Detail**, choose Lite, Low, Medium, High or Ultra. Phones start at Lite and computers at Medium. Changing detail reloads the scene. You can also set it in the URL with `?detail=lite` or `?details=lite`.
+
 ## Basin
 
 [![A stream falls into the steel basin beside a ribbon of foam](docs/images/hero.png)](docs/basin.md)

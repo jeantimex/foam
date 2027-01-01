@@ -3,10 +3,10 @@
  * bubble to pull it, click to poke it, and double-click to pop it. P pops one, R starts again, and the space bar pauses.
  */
 
-import { showCounts } from '../basin/census';
 import { SCENE_PAGES } from '../basin/panel';
 import { Gpu } from '../core/gpu';
 import { Camera } from '../render/camera';
+import { changeDetail, isPhone, requestedDetail, showLiteNotice } from '../ui/quality';
 import { connectSplit } from '../ui/split';
 import { bubblePanel } from './panel';
 import { BubblePicture, VIEWS } from './picture';
@@ -21,8 +21,9 @@ const element = <T extends HTMLElement>(id: string) => document.getElementById(i
 const canvas = element<HTMLCanvasElement>('view');
 const play = element<HTMLButtonElement>('play');
 const divider = element('split');
+const triangles = element('triangles');
+const formatCount = new Intl.NumberFormat('en-US');
 const query = new URLSearchParams(location.search);
-const isPhone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 /** Size of the picture relative to the screen, in percent. Only the visitor changes it, never the load of the GPU. */
 const resolutions = [50, 75, 100];
 
@@ -37,7 +38,8 @@ class App {
   private redraw = true;
   private lastTime = 0;
   private inFlight = 0;
-  private counted = '';
+  private lastBubbles = -1;
+  private lastTriangles = -1;
 
   constructor(
     readonly gpu: Gpu,
@@ -102,16 +104,19 @@ class App {
     // Small pixels need fewer rays each.
     this.picture.samples = isPhone ? 1 : density > 1.4 ? 2 : 4;
     this.picture.draw(this.camera);
-    this.countBubbles();
+    this.updateCounts();
   }
 
-  private countBubbles(): void {
+  private updateCounts(): void {
+    if (this.lastTriangles !== this.picture.triangleCount) {
+      this.lastTriangles = this.picture.triangleCount;
+      triangles.textContent = formatCount.format(this.lastTriangles);
+    }
     const { films, foam } = this.world;
-    const counts = { large: films.reduce((sum, film) => sum + film.regions, 0), small: foam.bubbles.length };
-    const key = `${counts.large} ${counts.small}`;
-    if (key !== this.counted) {
-      this.counted = key;
-      showCounts(counts);
+    const bubbles = films.reduce((sum, film) => sum + film.regions, foam.bubbles.length);
+    if (bubbles !== this.lastBubbles) {
+      this.lastBubbles = bubbles;
+      element('total').textContent = formatCount.format(bubbles);
     }
   }
 
@@ -155,7 +160,8 @@ async function start(): Promise<void> {
       element('bar').style.width = `${(done / requested) * 100}%`;
     };
     void gpu.device.lost.then(({ message }) => fail(new Error(`The graphics device was lost. ${message}`)));
-    const world = new World();
+    const detail = requestedDetail(query);
+    const world = new World(detail);
     const app = new App(gpu, world, await BubblePicture.create(gpu, world, canvas));
     Object.assign(window, { app }); // for the console and for tests
 
@@ -165,6 +171,7 @@ async function start(): Promise<void> {
         world,
         look: app.picture.look,
         views: VIEWS,
+        setDetail: (name) => changeDetail(name, VIEWS[app.picture.mode]),
         resolutions,
         resolution: app.resolution,
         setResolution: (percent) => {
@@ -213,6 +220,9 @@ async function start(): Promise<void> {
     app.setPaused(true);
     app.ready = true;
     document.body.classList.remove('loading');
+    if (detail === 'lite') {
+      showLiteNotice('Bubble');
+    }
     requestAnimationFrame(app.frame);
     await app.picture.complete(() => app.requestDraw());
   } catch (error) {

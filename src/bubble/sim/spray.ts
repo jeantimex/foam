@@ -21,12 +21,13 @@ export class Spray {
   count = 0;
   /** x, z, time and drop radius of the latest hits on the water */
   readonly impacts = new Float32Array(MAX_IMPACTS * 4);
+  impactCount = 0;
   private nextImpact = 0;
   private seed = 1;
 
   clear(): void {
     this.count = 0;
-    this.impacts.fill(0);
+    this.impactCount = 0;
     this.nextImpact = 0;
     this.seed = 1;
   }
@@ -65,6 +66,7 @@ export class Spray {
       if (inside) {
         this.impacts.set([x, z, time, radius], this.nextImpact * 4);
         this.nextImpact = (this.nextImpact + 1) % MAX_IMPACTS;
+        this.impactCount = Math.min(this.impactCount + 1, MAX_IMPACTS);
         if (radius > WAVE_SIZE) {
           water.drop(x, z, radius, 0.05 + radius);
         }

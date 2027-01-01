@@ -2,13 +2,49 @@
 import assert from 'node:assert/strict';
 import { start } from './harness.mjs';
 
-const session = await start('/bubble.html');
+const lite = process.argv.includes('--lite');
+const session = await start(lite ? '/bubble.html?details=lite' : '/bubble.html');
 try {
   const { page } = session;
+  if (lite) {
+    assert.match(
+      await page.$eval('#quality-message', (message) => message.textContent),
+      /You are viewing the Lite version/,
+    );
+    await page.click('#quality-close');
+    assert.equal(await page.$eval('#quality-notice', (notice) => notice.hidden), true);
+  } else {
+    assert.equal(await page.$('#quality-notice'), null);
+  }
   assert.equal(await page.$eval('h1', (title) => title.textContent), 'Bubble');
   assert.equal(await page.$eval('#play', (button) => button.ariaLabel), 'Play', 'it waits for Play');
   assert.equal(await page.evaluate(() => app.world.time), 0);
 
+  // Isolate two small domes, then bring them together to add one shared wall.
+  const counts = await page.evaluate(() => {
+    const { foam } = app.world;
+    const original = foam.bubbles;
+    const read = () => {
+      app.draw();
+      return Number(document.getElementById('triangles').textContent.replaceAll(',', ''));
+    };
+    foam.bubbles = [0, 1].map((x) => ({ ...original[0], x, z: 0, radius: 0.2 }));
+    const apart = read();
+    foam.bubbles[1].x = 0.3;
+    const touching = read();
+    foam.bubbles = original;
+    const restored = read();
+    return { apart, touching, restored };
+  });
+  const large = lite ? 19 ** 2 + 15 ** 2 : 25 ** 2 + 20 ** 2;
+  assert.equal(counts.apart, 6 * (large + 2 * (lite ? 6 : 8) ** 2));
+  assert.equal(counts.touching, counts.apart + 12);
+  assert.ok(counts.restored > counts.touching);
+
+  assert.deepEqual(
+    await page.evaluate(() => app.world.films.map((film) => film.count)),
+    lite ? [1141, 721] : [1951, 1261],
+  );
   await page.evaluate(() => {
     /** Simulate at 60 steps a second. `look` is called after each. */
     window.run = (seconds, look = () => {}) => {
@@ -75,9 +111,17 @@ try {
     let drops = 0;
     run(4, () => (drops = Math.max(drops, world.spray.count)));
     const left = world.foam.bubbles.filter((bubble) => !small.has(bubble)).map((bubble) => bubble.radius);
-    return { drops, flying: world.spray.count, films: world.films.length, bursts: world.bursts.length, left };
+    return {
+      drops,
+      impacts: world.spray.impactCount,
+      flying: world.spray.count,
+      films: world.films.length,
+      bursts: world.bursts.length,
+      left,
+    };
   });
   console.log(popping);
+  assert.ok(popping.impacts > 0);
   assert.ok(popping.drops > 50, 'it turns into drops');
   assert.deepEqual([popping.flying, popping.films, popping.bursts], [0, 0, 0], 'all of it is gone');
   assert.ok(popping.left.length >= 1 && popping.left.length <= 2 && Math.max(...popping.left) < 0.08, 'little is left');
@@ -98,6 +142,7 @@ try {
     world.reset();
     return most;
   });
+  assert.equal(await page.evaluate(() => app.world.spray.impactCount), 0);
   console.log({ worst });
   assert.ok(worst < 1.4, 'the film holds at the highest tension');
 
@@ -176,6 +221,10 @@ try {
   await page.waitForFunction(() => window.app?.ready && app.pour, { timeout: 90_000 });
   await press('Bubble');
   await page.waitForFunction(() => window.app?.picture?.isComplete && app.world, { timeout: 90_000 });
+  assert.equal(await page.evaluate(() => app.world.detail), 'medium');
+  await press('High');
+  await page.waitForFunction(() => window.app?.ready, { timeout: 90_000 });
+  assert.equal(await page.evaluate(() => app.world.detail), 'high');
   assert.deepEqual(session.errors, []);
 } finally {
   await session.close();

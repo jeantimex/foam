@@ -2,7 +2,7 @@
  * The settings of the bubbles, in the same panel as those of the other scenes.
  */
 
-import { createPanel, explain, resolutionButtons, sceneButtons, viewButtons } from '../basin/panel';
+import { createPanel, detailButtons, explain, resolutionButtons, sceneButtons, viewButtons } from '../basin/panel';
 import type { World } from './sim/world';
 
 const descriptions: Record<string, string> = {
@@ -22,6 +22,7 @@ interface Options {
   views: readonly string[];
   resolutions: number[];
   resolution: number;
+  setDetail(name: World['detail']): void;
   setResolution(percent: number): void;
   setScene(name: string): void;
   /** A setting changed. */
@@ -36,6 +37,11 @@ export function bubblePanel(options: Options, onView: (index: number) => void): 
   const gui = createPanel();
   sceneButtons(gui, 'bubble', options.setScene);
   const selectView = viewButtons(gui.$children, options.views, onView);
+  detailButtons(
+    gui,
+    { detail: world.detail, setDetail: options.setDetail },
+    'Higher detail uses more triangles for bubbles and finer ripples.',
+  );
   resolutionButtons(gui, options);
 
   const bubbles = gui.addFolder('Bubbles');

@@ -5,6 +5,10 @@ import { installHelpers, start } from './harness.mjs';
 const session = await start();
 try {
   const { page } = session;
+  assert.match(
+    await page.$eval('#quality-message', (message) => message.textContent),
+    /You are viewing the Lite version/,
+  );
   const gear = '#panel > .lil-title';
   assert.equal(await page.$eval(gear, (button) => button.getAttribute('aria-expanded')), 'false');
   await page.click(gear);

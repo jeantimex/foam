@@ -68,7 +68,8 @@ body {
   margin: 0;
 }
 
-#total {
+#total,
+#triangles {
   font:
     300 40px/1 'Segoe UI Variable Display',
     system-ui,
@@ -184,7 +185,8 @@ body {
     font-size: 12px;
   }
 
-  #total {
+  #total,
+  #triangles {
     font-size: 29px;
   }
 
@@ -270,6 +272,13 @@ body {
   background: rgb(13 21 25 / 86%);
   font-size: 13px;
   box-shadow: 0 4px 18px #0003;
+}
+
+#quality-message strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 #quality-close {
