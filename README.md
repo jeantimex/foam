@@ -58,6 +58,8 @@ Run `npm test` for the WebGPU regression tests. Set the `CHROME` environment var
 
 By [Yong Su](https://github.com/jeantimex). Extracted from [Intertidal](https://github.com/jeantimex/Intertidal). See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
 
+Two of the scenes are inspired by the Houdini work of [Jacktone Okore](https://x.com/j7369): Bubble by [Surface Tension](https://x.com/j7369/status/2137579335695601864), and Glass by [this pouring glass](https://x.com/j7369/status/1729418306312876260).
+
 This project uses the same chute and basin setup as Ryan King Art’s [Realistic Blender Fluid Simulation](https://ryankingart.gumroad.com/l/fluid-sim?layout=profile).
 
 The environment uses Brown Photostudio 02 by Sergej Majboroda and Black Walnut Veneer 02 by Jenelle van Heerden, both from Poly Haven under CC0.
