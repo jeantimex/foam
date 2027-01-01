@@ -73,7 +73,7 @@ export class World {
     this.wallAge = 0;
     this.bursts = [];
     this.spray.clear();
-    // Fewer rings reduce work on every 480 Hz step. Keep the edge lengths similar so the two meshes join cleanly.
+    // Keep the edge lengths similar so the two meshes join cleanly.
     const { rings } = BUBBLE_QUALITY[this.detail];
     this.films = [spawn(1, rings, -1.235, 0, 1.01, 0.3), spawn(0.8, Math.round(0.8 * rings), 1.78, -0.15, 0.99, -0.36)];
     this.foam.reset(this.films);
@@ -178,6 +178,8 @@ export class World {
    */
   advance(seconds: number, budgetMs = Infinity): void {
     const start = performance.now();
+    // Lite's longer edges let waves travel twice as far per step. Keep the water and drops on their own clocks.
+    const filmInterval = this.detail === 'lite' ? 2 : 1;
     this.accumulator += Math.min(seconds, MAX_FRAME);
     while (this.accumulator >= SUBSTEP) {
       if (performance.now() - start > budgetMs) {
@@ -185,9 +187,12 @@ export class World {
         break;
       }
       this.accumulator -= SUBSTEP;
-      this.driveBubbles();
-      this.stepFilms();
-      if (++this.substep % WATER_INTERVAL === 0) {
+      this.substep++;
+      if (this.substep % filmInterval === 0) {
+        this.driveBubbles();
+        this.stepFilms(filmInterval);
+      }
+      if (this.substep % WATER_INTERVAL === 0) {
         if (this.substep % SHAPE_INTERVAL === 0) {
           this.water.shape(this.films, this.bursts, this.foam.bubbles);
         }
@@ -220,14 +225,14 @@ export class World {
     }
   }
 
-  private stepFilms(): void {
+  private stepFilms(interval: number): void {
     const { tension, damping, viscosity } = this.params;
     // Wave speed goes with the square root of tension.
     const parts = Math.max(1, Math.ceil(Math.sqrt(tension / MAX_TENSION)));
-    const params = { tension, damping, viscosity: viscosity / parts };
+    const params = { tension, damping, viscosity: (viscosity * interval) / parts };
     for (const film of this.films) {
       for (let i = 0; i < parts; i++) {
-        film.step(SUBSTEP / parts, params);
+        film.step((SUBSTEP * interval) / parts, params, interval);
       }
     }
   }

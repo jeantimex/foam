@@ -77,6 +77,29 @@ try {
   // Drops and the plain views come after the first picture.
   await page.waitForFunction(() => app.picture.isComplete, { timeout: 90_000 });
 
+  // Lite takes fewer film steps while covering the same elapsed time, even at higher tension.
+  const rates = await page.evaluate(() => {
+    const world = new app.world.constructor(app.world.detail);
+    const film = world.films[0];
+    const step = film.step.bind(film);
+    const durations = [];
+    film.step = (dt, ...args) => {
+      durations.push(dt);
+      step(dt, ...args);
+    };
+    return [6.5, 14].map((tension) => {
+      world.params.tension = tension;
+      durations.length = 0;
+      world.advance(1 / 60);
+      return [durations.length, durations.reduce((sum, dt) => sum + dt, 0)];
+    });
+  });
+  assert.deepEqual(
+    rates.map(([steps]) => steps),
+    lite ? [4, 8] : [8, 16],
+  );
+  assert.ok(rates.every(([, seconds]) => Math.abs(seconds - 1 / 60) < 1e-10));
+
   // The two drift together, share a wall, and become one with the air of both. Small bubbles stay outside.
   const merging = await page.evaluate(() => {
     const { world } = app;

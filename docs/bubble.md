@@ -30,7 +30,7 @@ Everything that moves runs on the CPU, in [src/bubble/sim](../src/bubble/sim). T
 
 | Part | How it is stored | Updates per second |
 | --- | --- | ---: |
-| Large bubbles | A mesh of triangles each. They start with 2,977 and 1,951 corners at Ultra, or 1,141 and 721 at Lite. | 480 |
+| Large bubbles | A mesh of triangles each. They start with 2,977 and 1,951 corners at Ultra, or 1,141 and 721 at Lite. | 240 at Lite, 480 otherwise |
 | Liquid in their film | Thickness and swirl at every corner | 60 |
 | Water | 161 × 161 heights | 120 |
 | Drops | Place, speed and radius | 480 |
@@ -44,7 +44,7 @@ Everything that moves runs on the CPU, in [src/bubble/sim](../src/bubble/sim). T
 
 *The third picture is a cut through the real simulation of a bubble that starts 35 % too tall.*
 
-[film.ts](../src/bubble/sim/film.ts) repeats the same steps 480 times a second:
+At Lite, the triangles are larger, so a wave can travel farther between updates. [film.ts](../src/bubble/sim/film.ts) runs these steps 240 times a second at Lite and 480 times a second at the other detail levels:
 
 1. **Pull.** Tension moves every corner in the direction in which the triangles around it lose area fastest.
 2. **Move.** Corners move on by their speed. Those at the foot slide on the water but cannot leave it.

@@ -295,8 +295,9 @@ export class Film {
     }
   }
 
-  step(dt: number, params: FilmParams): void {
-    this.maintainMesh();
+  /** Scale mesh maintenance by the number of world ticks per film update, even when tension splits the update. */
+  step(dt: number, params: FilmParams, interval: number): void {
+    this.maintainMesh(interval);
     const { x, v, prev, gradA, vertexArea, count } = this;
     const { rim } = this.topology;
     this.measure();
@@ -333,7 +334,7 @@ export class Film {
     }
 
     this.dampVelocity(dt, params);
-    this.relaxMesh();
+    this.relaxMesh(RELAX * interval);
   }
 
   /** Grab the film around a vertex; falloff is a Gaussian relative to bubble size. */
@@ -471,8 +472,9 @@ export class Film {
     this.measure();
   }
 
-  private maintainMesh(): void {
-    const step = this.steps++;
+  private maintainMesh(interval: number): void {
+    const step = this.steps;
+    this.steps += interval;
     if (step % REMESH_INTERVAL !== 0) {
       return;
     }
@@ -802,7 +804,7 @@ export class Film {
    * Neighbours are weighted by area: with equal weights the mesh can slide into
    * one spot at no cost, because that smoothing ignores conformal scaling.
    */
-  private relaxMesh(): void {
+  private relaxMesh(strength: number): void {
     const { x, sum, normals, reach, vertexArea, weight } = this;
     const { edges, kind, rank, rim, along } = this.topology;
     sum.fill(0);
@@ -857,7 +859,7 @@ export class Film {
         dy -= ny * k;
         dz -= nz * k;
       }
-      const k = RELAX / weight[i];
+      const k = strength / weight[i];
       x[j] += dx * k;
       x[j + 1] += dy * k;
       x[j + 2] += dz * k;
