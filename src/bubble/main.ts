@@ -214,6 +214,7 @@ async function start(): Promise<void> {
     app.ready = true;
     document.body.classList.remove('loading');
     requestAnimationFrame(app.frame);
+    await app.picture.complete(() => app.requestDraw());
   } catch (error) {
     fail(error);
   }

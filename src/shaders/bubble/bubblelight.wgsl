@@ -57,16 +57,22 @@ fn simple_scene(origin: vec3f, direction: vec3f, blur: f32) -> vec3f {
 
 /// The same with water, for what a bubble mirrors
 fn scene_with_water(origin: vec3f, direction: vec3f, blur: f32) -> vec3f {
+  var start = origin;
+  var ray = direction;
+  var below = vec3f(0);
+  var share = 1.0;
   let water = hit_water(origin, direction);
-  if (water >= FAR || hit_steel(origin, direction, FAR).distance < water) {
-    return simple_scene(origin, direction, blur);
+  if (water < FAR && hit_steel(origin, direction, FAR).distance >= water) {
+    start = origin + direction * water;
+    let n = water_normal(start);
+    let bent = bend(direction, n, false);
+    let bed = steel_below(start, bent.direction);
+    below = matt_steel(bed.hit, bed.p, steel_normal(bed.hit.face, bent.direction), true, true);
+    ray = reflect(direction, n);
+    share = bent.mirrored;
   }
-  let p = origin + direction * water;
-  let n = water_normal(p);
-  let bent = bend(direction, n, false);
-  let bed = steel_below(p, bent.direction);
-  let below = matt_steel(bed.hit, bed.p, steel_normal(bed.hit.face, bent.direction), true, true);
-  return mix(below, simple_scene(p, reflect(direction, n), blur), bent.mirrored);
+  // Called in one place only, because it is long and compilers copy it to each.
+  return mix(below, simple_scene(start, ray, blur), share);
 }
 
 /// The sun's disc, a little widened, with its true total light

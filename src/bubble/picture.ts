@@ -109,10 +109,20 @@ function soften(from: Float32Array, size: number): Float32Array {
   return out;
 }
 
-type Draws = Awaited<ReturnType<typeof compile>>;
+/** Wait for shaders, by name. */
+async function allOf<T extends Record<string, Promise<Draw | Kernel>>>(wanted: T) {
+  const ready = await Promise.all(Object.entries(wanted).map(async ([name, shader]) => [name, await shader]));
+  return Object.fromEntries(ready) as { [Name in keyof T]: Awaited<T[Name]> };
+}
 
-/** Compile all shaders. */
-async function compile(gpu: Gpu, format: GPUTextureFormat) {
+type Shaders = ReturnType<typeof shaderParts>;
+type Ready<Part extends keyof Shaders> = Awaited<ReturnType<Shaders[Part]>>;
+
+/**
+ * All shaders, in parts. Without `first` there is no picture. A slow driver needs seconds for each shader, so the other
+ * parts wait until the bubbles are on the screen.
+ */
+function shaderParts(gpu: Gpu, format: GPUTextureFormat) {
   const blend = (srcFactor: GPUBlendFactor, dstFactor: GPUBlendFactor): GPUBlendState => ({
     color: { srcFactor, dstFactor },
     alpha: { srcFactor, dstFactor },
@@ -148,40 +158,44 @@ async function compile(gpu: Gpu, format: GPUTextureFormat) {
   const through = { lines: true, depth: { ...lines.depth, depthCompare: 'always' } };
   const shade: GPUColorTargetState[] = [{ format: 'r8unorm', blend: blend('zero', 'src') }];
 
-  const all = {
-    bounce: gpu.compute([...basin, 'bounce']),
-    photons: gpu.compute([...room, 'landing', 'bubblephotons']),
-    look: gpu.render([...scene, 'bubbleview'], [{ format: HDR }, { format: 'r32float' }]),
-    film: gpu.render(films, over, { vs: 'filmVertex', fs: 'filmView', ...film }),
-    foam: gpu.render(films, over, { vs: 'foamVertex', fs: 'foamView', ...film }),
-    drops: gpu.render(films, over, { vs: 'dropVertex', fs: 'dropView', ...drop }),
-    shade: gpu.render([...basin, 'refraction', 'bubbleplace', 'bubbleshade'], shade, {
-      vs: 'sunVertex',
-      fs: 'sunFragment',
-      buffers: [FILM_LAYOUT],
-    }),
-    ripples: gpu.render(['bubblecamera', 'bubbleripples'], [{ format: HDR, blend: blend('one', 'one') }], {
-      vs: 'rippleVertex',
-      fs: 'rippleFragment',
-      buffers: [DROP_LAYOUT],
-      strip: true,
-    }),
-    join: gpu.render(['bubblecamera', 'bubblejoin'], [{ format: HDR }]),
-    glow: gpu.render(['bubbleglow'], [{ format: HDR }]),
-    finish: gpu.render(['bubblefinish'], [{ format }]),
-    compare: gpu.render(['bubblecamera', 'bubblecompare'], [{ format }]),
-    plainWater: plain('floorVertex', 'waterFragment', FLOOR_LAYOUT, solid),
-    plainGrid: plain('floorVertex', 'gridFragment', FLOOR_LAYOUT, lines, 'one-minus-src-alpha'),
-    plainFilm: plain('filmVertex', 'clayFragment', FILM_LAYOUT, solid),
-    clayEdges: plain('filmVertex', 'edgeFragment', FILM_LAYOUT, lines, 'one-minus-src-alpha'),
-    meshEdges: plain('filmVertex', 'edgeFragment', FILM_LAYOUT, through, 'one'),
-    plainDrops: plain('dropVertex', 'dropFragment', DROP_LAYOUT, { strip: true, depth: { format: PLAIN_DEPTH } }),
-  };
-  const names = Object.keys(all);
-  const ready = await Promise.all(Object.values<Promise<Draw | Kernel>>(all));
-  return Object.fromEntries(names.map((name, i) => [name, ready[i]])) as {
-    [Name in keyof typeof all]: Awaited<(typeof all)[Name]>;
-  };
+  const first = () =>
+    allOf({
+      bounce: gpu.compute([...basin, 'bounce']),
+      photons: gpu.compute([...room, 'landing', 'bubblephotons']),
+      look: gpu.render([...scene, 'bubbleview'], [{ format: HDR }, { format: 'r32float' }]),
+      film: gpu.render(films, over, { vs: 'filmVertex', fs: 'filmView', ...film }),
+      shade: gpu.render([...basin, 'refraction', 'bubbleplace', 'bubbleshade'], shade, {
+        vs: 'sunVertex',
+        fs: 'sunFragment',
+        buffers: [FILM_LAYOUT],
+      }),
+      join: gpu.render(['bubblecamera', 'bubblejoin'], [{ format: HDR }]),
+      glow: gpu.render(['bubbleglow'], [{ format: HDR }]),
+      finish: gpu.render(['bubblefinish'], [{ format }]),
+    });
+
+  const drops = () =>
+    allOf({
+      drops: gpu.render(films, over, { vs: 'dropVertex', fs: 'dropView', ...drop }),
+      ripples: gpu.render(['bubblecamera', 'bubbleripples'], [{ format: HDR, blend: blend('one', 'one') }], {
+        vs: 'rippleVertex',
+        fs: 'rippleFragment',
+        buffers: [DROP_LAYOUT],
+        strip: true,
+      }),
+    });
+  const foam = () => allOf({ foam: gpu.render(films, over, { vs: 'foamVertex', fs: 'foamView', ...film }) });
+  const views = () =>
+    allOf({
+      compare: gpu.render(['bubblecamera', 'bubblecompare'], [{ format }]),
+      plainWater: plain('floorVertex', 'waterFragment', FLOOR_LAYOUT, solid),
+      plainGrid: plain('floorVertex', 'gridFragment', FLOOR_LAYOUT, lines, 'one-minus-src-alpha'),
+      plainFilm: plain('filmVertex', 'clayFragment', FILM_LAYOUT, solid),
+      clayEdges: plain('filmVertex', 'edgeFragment', FILM_LAYOUT, lines, 'one-minus-src-alpha'),
+      meshEdges: plain('filmVertex', 'edgeFragment', FILM_LAYOUT, through, 'one'),
+      plainDrops: plain('dropVertex', 'dropFragment', DROP_LAYOUT, { strip: true, depth: { format: PLAIN_DEPTH } }),
+    });
+  return { first, drops, foam, views };
 }
 
 export class BubblePicture {
@@ -193,6 +207,11 @@ export class BubblePicture {
   /** Brightness, and strength of the films' colours. */
   readonly look = { light: 1, colors: 1 };
 
+  /** Whether all shaders are there. Until then drops, fine rings and the plain views are missing. */
+  isComplete = false;
+
+  /** Shaders that arrive after the first picture. */
+  private late: { [Part in 'drops' | 'foam' | 'views']?: Ready<Part> } = {};
   private bouncePass = 0;
   private targetSize = '';
   private targets: GPUTexture[] = [];
@@ -217,7 +236,8 @@ export class BubblePicture {
     private readonly context: GPUCanvasContext,
     environmentTexture: GPUTextureView,
     woodTexture: GPUTextureView,
-    private readonly draws: Draws,
+    private readonly draws: Ready<'first'>,
+    private readonly shaders: Shaders,
   ) {
     const { device } = gpu;
     const { size } = world.water;
@@ -287,12 +307,25 @@ export class BubblePicture {
     const context = canvas.getContext('webgpu')!;
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device: gpu.device, format });
+    const parts = shaderParts(gpu, format);
     const [environment, wood, draws] = await Promise.all([
       loadEnvironment(gpu, hideLamps),
       loadWood(gpu),
-      compile(gpu, format),
+      parts.first(),
     ]);
-    return new BubblePicture(gpu, world, context, environment, wood, draws);
+    return new BubblePicture(gpu, world, context, environment, wood, draws, parts);
+  }
+
+  /** Compile the shaders that the first picture can do without. Calls `changed` whenever some are ready. */
+  async complete(changed: () => void): Promise<void> {
+    this.gpu.inBackground = true;
+    this.late.drops = await this.shaders.drops();
+    changed();
+    this.late.views = await this.shaders.views();
+    changed();
+    this.late.foam = await this.shaders.foam();
+    changed();
+    this.isComplete = true;
   }
 
   /** Whether the light on the steel is still being worked out. */
@@ -472,14 +505,15 @@ export class BubblePicture {
 
   /** All bubbles and drops as seen by one of the two eyes. */
   private paintFilms(encoder: GPUCommandEncoder, films: FilmDraw[], resources: Resources, target: string): void {
-    const { draws, world } = this;
+    const { draws, late, world } = this;
     const pass = this.begin(encoder, ['filmSamples'], { resolve: target });
     this.use(pass, draws.film, resources);
     this.meshes(pass, films);
-    this.use(pass, draws.foam, resources);
+    // Until their own shader is there, small bubbles are only a little less smooth.
+    this.use(pass, late.foam?.foam ?? draws.film, resources);
     this.meshes(pass, [this.foam]);
-    if (world.spray.count > 0) {
-      this.use(pass, draws.drops, resources);
+    if (world.spray.count > 0 && late.drops) {
+      this.use(pass, late.drops.drops, resources);
       pass.setVertexBuffer(0, this.drops);
       pass.draw(4, world.spray.count);
     }
@@ -488,13 +522,15 @@ export class BubblePicture {
 
   /** The picture with light and reflections. */
   private paintBeauty(encoder: GPUCommandEncoder, large: FilmDraw[], output: GPUTextureView): void {
-    const { gpu, draws } = this;
+    const { gpu, draws, late } = this;
     const resources = { ...this.resources, scene: this.eyes[0] };
 
     const rings = this.begin(encoder, ['rippleMap']);
-    this.use(rings, draws.ripples, resources);
-    rings.setVertexBuffer(0, this.impacts);
-    rings.draw(4, MAX_IMPACTS); // those without a size draw nothing
+    if (late.drops) {
+      this.use(rings, late.drops.ripples, resources);
+      rings.setVertexBuffer(0, this.impacts);
+      rings.draw(4, MAX_IMPACTS); // those without a size draw nothing
+    }
     rings.end();
 
     const shade = this.begin(encoder, ['sunMask'], { clear: [1, 1, 1, 1] });
@@ -517,8 +553,13 @@ export class BubblePicture {
   }
 
   /** One of the views without light, to the right of the divider. */
-  private paintPlain(encoder: GPUCommandEncoder, large: FilmDraw[], output: GPUTextureView): void {
-    const { draws, floor, world } = this;
+  private paintPlain(
+    encoder: GPUCommandEncoder,
+    draws: Ready<'views'>,
+    large: FilmDraw[],
+    output: GPUTextureView,
+  ): void {
+    const { floor, world } = this;
     const resources = { ...this.resources, scene: this.eyes[0] };
     const films = [...large, this.foam];
     const view = VIEWS[this.mode];
@@ -567,8 +608,8 @@ export class BubblePicture {
     const encoder = gpu.device.createCommandEncoder();
     const output = this.context.getCurrentTexture().createView();
     this.paintBeauty(encoder, large, output);
-    if (this.mode > 0 && this.split < 1) {
-      this.paintPlain(encoder, large, output);
+    if (this.mode > 0 && this.split < 1 && this.late.views) {
+      this.paintPlain(encoder, this.late.views, large, output);
     }
     gpu.device.queue.submit([encoder.finish()]);
   }

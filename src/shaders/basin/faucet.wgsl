@@ -50,15 +50,13 @@ fn fixture_distance(origin: vec3f, dir: vec3f, limit: f32) -> f32 {
 }
 
 fn fixture_normal(p: vec3f) -> vec3f {
-  let e = vec2f(0.00015, 0);
-  return
-    normalize(
-      vec3f(
-        fixture(p + e.xyy).x - fixture(p - e.xyy).x,
-        fixture(p + e.yxy).x - fixture(p - e.yxy).x,
-        fixture(p + e.yyx).x - fixture(p - e.yyx).x,
-      ),
-    );
+  // A loop, because compilers copy a function to every place that calls it, and this one is long.
+  var n = vec3f(0);
+  for (var i = 0u; i < 6u; i++) {
+    let side = select(-1.0, 1.0, i < 3u) * vec3f(vec3u(i % 3u) == vec3u(0, 1, 2));
+    n += side * fixture(p + 0.00015 * side).x;
+  }
+  return normalize(n);
 }
 
 // Brushed stainless steel. Integrate the rough reflection over the studio

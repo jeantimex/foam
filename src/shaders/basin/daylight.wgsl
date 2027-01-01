@@ -33,7 +33,8 @@ fn highlight(n: vec3f, toEye: vec3f, toLight: vec3f, roughness: f32) -> f32 {
   let spread = nh * nh * (a2 - 1.0) + 1.0;
   let shape = a2 / (PI * spread * spread);
   let masking = 0.5 / (nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2) + 1e-5);
-  let fresnel = GLOSS + (1.0 - GLOSS) * pow(1.0 - max(dot(halfway, toLight), 0.0), 5.0);
+  // Rounding can make the cosine a little larger than 1, and a negative number has no power.
+  let fresnel = GLOSS + (1.0 - GLOSS) * pow(1.0 - clamp(dot(halfway, toLight), 0.0, 1.0), 5.0);
   return shape * masking * fresnel * nl;
 }
 
@@ -41,12 +42,9 @@ fn sun_blocked(p: vec3f) -> bool {
   return hit_steel(p, SUN, FAR).distance < FAR || fixture_distance(p, SUN, FAR) < FAR;
 }
 
-/// The sun, mirrored by the ground.
-fn ground_sun(p: vec3f, direction: vec3f) -> vec3f {
-  if (sun_blocked(p)) {
-    return vec3f(0);
-  }
-  return SUNLIGHT * highlight(vec3f(0, 0, 1), -direction, SUN, GROUND_ROUGHNESS);
+/// The sun, mirrored by the ground. `sunny` is 1 where the sun shines and 0 in the shadow.
+fn ground_sun(direction: vec3f, sunny: f32) -> vec3f {
+  return sunny * SUNLIGHT * highlight(vec3f(0, 0, 1), -direction, SUN, GROUND_ROUGHNESS);
 }
 
 /// Mean light of the room on a level surface.
@@ -57,7 +55,7 @@ fn sky_light() -> vec3f {
 }
 
 /// Light on the ground from all sides. Close to the sink a part of it is hidden.
-fn ground_light(p: vec3f) -> vec3f {
+fn ground_light(p: vec3f, sunny: f32) -> vec3f {
   var open = 1.0;
   for (var i = 0; i < 4; i++) {
     let height = 0.05 * exp2(f32(i) * 1.1);
@@ -67,8 +65,7 @@ fn ground_light(p: vec3f) -> vec3f {
     let base = params.outlet.xy + vec2f(0, 0.59);
     open *= 0.42 + 0.58 * smoothstep(0.09, 0.20, distance(p.xy, base));
   }
-  let sunny = select(SUN.z, 0.0, sun_blocked(p + vec3f(0, 0, 2e-4)));
-  return sky_light() * open + SUNLIGHT * sunny;
+  return sky_light() * open + SUNLIGHT * SUN.z * sunny;
 }
 
 /// The ground as other things see it: without steel mirrored in it.
@@ -79,6 +76,7 @@ fn ground_glow(p: vec3f, direction: vec3f) -> vec3f {
   let a = min(r.x * r.x, exp2(-9.28 * steepness)) * r.x + r.y;
   let share = GLOSS * (-1.04 * a + r.z) + 1.04 * a + r.w;
   let start = p + vec3f(0, 0, 2e-4);
-  let matt = boards(p, 3.0) * ground_light(p) / PI;
-  return matt + share * surroundings(direction * vec3f(1, 1, -1), 5.0) + ground_sun(start, direction);
+  let sunny = select(1.0, 0.0, sun_blocked(start));
+  let matt = boards(p, 3.0) * ground_light(p, sunny) / PI;
+  return matt + share * surroundings(direction * vec3f(1, 1, -1), 5.0) + ground_sun(direction, sunny);
 }

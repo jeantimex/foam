@@ -48,7 +48,12 @@ fn sun_through_water(face: u32, uv: vec2f) -> vec3f {
 
 /// Light of steel that is as rough as can be. Where steel is seen in other steel or in water, nobody can tell.
 fn matt_steel(hit: Hit, p: vec3f, n: vec3f, inWater: bool, careful: bool) -> vec3f {
-  var light = bounced_light(hit.face, hit.uv) + SUNLIGHT * direct_sun(p + n * 2e-4, n, careful);
+  return sunlit_steel(hit, direct_sun(p + n * 2e-4, n, careful), inWater, careful);
+}
+
+/// The same where `sunny`, the result of `direct_sun`, is known already.
+fn sunlit_steel(hit: Hit, sunny: f32, inWater: bool, careful: bool) -> vec3f {
+  var light = bounced_light(hit.face, hit.uv) + SUNLIGHT * sunny;
   if (careful) {
     light += sun_through_water(hit.face, hit.uv);
   }
@@ -82,17 +87,34 @@ fn reflected_fixture(origin: vec3f, direction: vec3f, t: f32) -> vec3f {
   return fixture_light(p, direction, fixture_normal(p - params.outlet.xyz));
 }
 
-/// What a surface mirrors, as the mean of a few directions. `jitter` turns them, by up to one full turn for 1.
-fn gloss(
+/// A glossy place that is seen: the light it sends out by itself, and what is needed to find what it mirrors.
+///
+/// Compilers copy a function to every place that calls it, and `surface_light` is by far the longest. A shader that
+/// sees steel and ground should prepare a `Surface` for either and call `surface_light` in one place.
+struct Surface {
+  /// Matt light and sun.
+  color: vec3f,
+  /// Where mirrored rays start.
   p: vec3f,
   n: vec3f,
   direction: vec3f,
   finish: Finish,
+  /// Number of directions to look in, how blurred the room is, and how far the directions are turned: 1 is a full turn.
   count: u32,
   blur: f32,
   jitter: f32,
   inWater: bool,
-) -> vec3f {
+}
+
+/// All light of a surface. What it mirrors is the mean of a few directions.
+fn surface_light(surface: Surface) -> vec3f {
+  let p = surface.p;
+  let n = surface.n;
+  let direction = surface.direction;
+  let finish = surface.finish;
+  let count = surface.count;
+  let blur = surface.blur;
+  let inWater = surface.inWater;
   let toEye = -direction;
   let a = finish.roughness;
   let local = vec3f(toEye * finish.frame, max(dot(toEye, n), 1e-3));
@@ -100,7 +122,7 @@ fn gloss(
   let stretched = normalize(vec3f(a * local.xy, local.z));
   var sum = vec3f(0);
   for (var i = 0u; i < count; i++) {
-    let angle = 2.0 * PI * fract(jitter + f32(i) * 0.618034);
+    let angle = 2.0 * PI * fract(surface.jitter + f32(i) * 0.618034);
     let z = 1.0 - (f32(i) + 0.5) / f32(count) * (1.0 + stretched.z);
     let ring = sqrt(max(1.0 - z * z, 0.0));
     let cap = vec3f(ring * cos(angle), ring * sin(angle), z) + stretched;
@@ -142,20 +164,23 @@ fn gloss(
     }
     sum += light * fresnel * masking;
   }
-  return sum / f32(count);
+  return surface.color + sum / f32(count);
 }
 
 /// The wooden floor, seen directly.
 fn ground(p: vec3f, direction: vec3f, jitter: f32) -> vec3f {
+  return surface_light(ground_surface(p, direction, jitter));
+}
+
+fn ground_surface(p: vec3f, direction: vec3f, jitter: f32) -> Surface {
   let n = vec3f(0, 0, 1);
   let start = p + n * 2e-4;
   let pixel = distance(p, shot.eye) * 2.0 * shot.tanHalfHeight / shot.resolution.y / max(-direction.z, 0.1);
   let wood = boards(p, max(log2(pixel / WOOD_SIZE * 1024.0), 0.0));
   let finish = Finish(tangents(n), vec2f(GROUND_ROUGHNESS * GROUND_ROUGHNESS), vec3f(GLOSS));
-  return
-    wood * ground_light(p) / PI
-      + gloss(start, n, direction, finish, 24u, 4.0, 0.1 * jitter, false)
-      + ground_sun(start, direction);
+  let sunny = select(1.0, 0.0, sun_blocked(start));
+  let color = wood * ground_light(p, sunny) / PI + ground_sun(direction, sunny);
+  return Surface(color, start, n, direction, finish, 24u, 4.0, 0.1 * jitter, false);
 }
 
 // ---- Brushed steel ----
@@ -178,8 +203,12 @@ fn rounded_normal(p: vec3f, n: vec3f) -> vec3f {
   return normalize(slope + n * 1e-5);
 }
 
-/// Steel as seen directly, through water or not. `turn` as in `gloss`, but regular: noise would show as a mesh.
+/// Steel as seen directly, through water or not. `turn` is the jitter, but regular: noise would show as a mesh.
 fn brushed_steel(hit: Hit, p: vec3f, direction: vec3f, inWater: bool, turn: f32) -> vec3f {
+  return surface_light(steel_surface(hit, p, direction, inWater, turn));
+}
+
+fn steel_surface(hit: Hit, p: vec3f, direction: vec3f, inWater: bool, turn: f32) -> Surface {
   let flat = steel_normal(hit.face, direction);
   let face = faces[hit.face];
   // Brushed along the longer side.
@@ -204,16 +233,15 @@ fn brushed_steel(hit: Hit, p: vec3f, direction: vec3f, inWater: bool, turn: f32)
   let finish = Finish(mat2x3f(cross(across, n), across), roughness, STEEL * (1.0 - SCATTERED));
   let start = p + flat * 2e-4;
 
-  var color = SCATTERED * matt_steel(hit, p, flat, inWater, true) * (1.0 + 0.10 * coarse);
-  color += gloss(start, n, direction, finish, 16u, 2.8, turn, inWater);
+  let sunny = direct_sun(start, flat, true);
+  var color = SCATTERED * sunlit_steel(hit, sunny, inWater, true) * (1.0 + 0.10 * coarse);
   if (!inWater) {
     // The sun in the brushed lines (GGX with two roughnesses).
     let halfway = normalize(SUN - direction);
     let h = vec3f(halfway * finish.frame / roughness, dot(halfway, n));
     let shape = 1.0 / (PI * roughness.x * roughness.y * dot(h, h) * dot(h, h));
     let nl = max(dot(n, SUN), 0.0);
-    let sunny = step(1e-6, direct_sun(start, flat, true));
-    color += finish.base * SUNLIGHT * min(shape * 0.25 / max(-dot(n, direction), 0.1), 6.0) * nl * sunny;
+    color += finish.base * SUNLIGHT * min(shape * 0.25 / max(-dot(n, direction), 0.1), 6.0) * nl * step(1e-6, sunny);
   }
-  return color;
+  return Surface(color, start, n, direction, finish, 16u, 2.8, turn, inWater);
 }

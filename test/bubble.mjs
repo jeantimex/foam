@@ -38,6 +38,9 @@ try {
     window.air = () => app.world.films.reduce((sum, film) => sum + film.volumes.reduce((a, b) => a + b, 0), 0);
   });
 
+  // Drops and the plain views come after the first picture.
+  await page.waitForFunction(() => app.picture.isComplete, { timeout: 90_000 });
+
   // The two drift together, share a wall, and become one with the air of both. Small bubbles stay outside.
   const merging = await page.evaluate(() => {
     const { world } = app;
@@ -172,7 +175,7 @@ try {
   await press('Glass');
   await page.waitForFunction(() => window.app?.ready && app.pour, { timeout: 90_000 });
   await press('Bubble');
-  await page.waitForFunction(() => window.app?.ready && app.world, { timeout: 90_000 });
+  await page.waitForFunction(() => window.app?.picture?.isComplete && app.world, { timeout: 90_000 });
   assert.deepEqual(session.errors, []);
 } finally {
   await session.close();
