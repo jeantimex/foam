@@ -94,7 +94,7 @@ Pop one half of a double bubble, and the wall becomes the outside of the other h
 
 Rings from drops are finer than this grid. [bubbleripples.wgsl](../src/shaders/bubble/bubbleripples.wgsl) adds them in the picture only.
 
-The small bubbles around the large ones ([foam.ts](../src/bubble/sim/foam.ts)) are too small to wobble visibly, so each stays half a ball. They cling to each other and to the large bubbles, ride on the waves and get out of the way. Where two of them touch, [foammesh.ts](../src/bubble/foammesh.ts) cuts both and draws a flat wall.
+The small bubbles around the large ones ([foam.ts](../src/bubble/sim/foam.ts)) are too small to wobble visibly, so each stays half a ball. They cling to each other and to the large bubbles, ride on the waves and get out of the way. Where two of them touch, [foammesh.ts](../src/bubble/foammesh.ts) finds the plane that cuts both. Each frame, [bubblemesh.wgsl](../src/shaders/bubble/bubblemesh.wgsl) builds the domes and flat shared walls on the GPU. The picture, shadows and reflections all use the same vertices.
 
 ## Where the colours come from
 

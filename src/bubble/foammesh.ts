@@ -12,25 +12,31 @@ const WALL_STEPS = 12;
 /** Width of the bead of liquid where films meet, relative to the smaller bubble, and as the shader draws it */
 const BORDER = 0.11;
 const BEAD = 0.03;
-const WHOLE = 1000;
+// FoamInput in bubblemesh.wgsl, in 32-bit words. Each dome can meet every other dome.
+const DOMES = 4;
+const RANGES = DOMES + MAX_SMALL * 4;
+const WALLS = RANGES + MAX_SMALL * 2;
+const CUTS = WALLS + MAX_WALLS * 2;
 
 /**
  * All small bubbles in one mesh, laid out like a film's. Each is half a ball, cut off where it meets its
  * neighbours, with a flat wall across every cut.
  */
 export class FoamMesh {
-  readonly data: Float32Array<ArrayBuffer>;
+  readonly input = new Float32Array(CUTS + MAX_SMALL * (MAX_SMALL - 1) * 4);
+  private readonly indices = new Uint32Array(this.input.buffer);
+  readonly normals: Float32Array<ArrayBuffer>;
+  readonly vertexCount: number;
+  inputLength = 0;
   readonly triangles: Uint32Array<ArrayBuffer>;
   readonly edges: Uint32Array<ArrayBuffer>;
-  private readonly dome;
+  private readonly domeTriangles: number;
 
-  constructor(
-    private readonly stride: number,
-    rings: number,
-  ) {
-    this.dome = createDome(1, rings);
-    const { positions, triangles } = this.dome;
+  constructor(rings: number) {
+    const { positions, triangles } = createDome(1, rings);
     const count = positions.length / 3;
+    this.domeTriangles = triangles.length / 3;
+    this.normals = Float32Array.from(positions);
     const domeEdges = new Topology(count, Uint32Array.from(triangles)).edges;
     const all: number[] = [];
     const edges: number[] = [];
@@ -50,22 +56,22 @@ export class FoamMesh {
         all.push(middle, middle + k, middle + k + 1);
       }
     }
-    this.data = new Float32Array((start + MAX_WALLS * corners) * stride);
+    this.vertexCount = start + MAX_WALLS * corners;
+    this.indices[2] = count;
     this.triangles = Uint32Array.from(all);
     this.edges = Uint32Array.from(edges);
   }
 
-  /** Return the number of triangles in use, excluding spare dome and wall slots. */
+  /** Pack the contact planes once per bubble. The GPU expands these into all the vertices. */
   update(bubbles: SmallBubble[], time: number): number {
-    const { data, stride, dome } = this;
-    const { positions } = dome;
-    const count = positions.length / 3;
-    data.fill(0);
-    const wallStart = MAX_SMALL * count * stride;
-    let wall = wallStart;
+    const { input, indices } = this;
+    input[0] = time;
+    indices[1] = bubbles.length;
+    let walls = 0;
+    let cuts = 0;
     bubbles.forEach((b, index) => {
-      // Cuts: direction to the neighbour, distance of the cut from the middle, and scale of the border
-      const cuts: [number, number, number, number][] = [];
+      input.set([b.x, b.z, b.radius, b.seed], DOMES + 4 * index);
+      indices[RANGES + 2 * index] = cuts;
       bubbles.forEach((other, o) => {
         if (o === index) {
           return;
@@ -80,43 +86,19 @@ export class FoamMesh {
         if (Math.abs(at) >= b.radius) {
           return;
         }
-        cuts.push([dx / d, dz / d, at, BEAD / (BORDER * Math.min(b.radius, other.radius))]);
-        if (o < index || wall + (WALL_STEPS + 2) * stride > data.length) {
-          return;
+        // Both domes need a cut, but only the first draws the wall.
+        if (index < o && walls < MAX_WALLS) {
+          indices[WALLS + 2 * walls] = index;
+          indices[WALLS + 2 * walls + 1] = cuts;
+          walls++;
         }
-        const half = Math.sqrt(b.radius ** 2 - at * at);
-        const [nx, nz] = [dx / d, dz / d];
-        const put = (along: number, up: number) => {
-          data.set(
-            [b.x + nx * at - nz * along, up, b.z + nz * at + nx * along, nx, 0, nz, 0.3 + 0.2 * b.seed, WHOLE, 1],
-            wall,
-          );
-          wall += stride;
-        };
-        put(0, 0);
-        for (let k = 0; k <= WALL_STEPS; k++) {
-          const angle = (Math.PI * k) / WALL_STEPS;
-          put(half * Math.cos(angle), half * Math.sin(angle));
-        }
+        input.set([dx / d, dz / d, at, BEAD / (BORDER * Math.min(b.radius, other.radius))], CUTS + 4 * cuts);
+        cuts++;
       });
-      const turn = b.seed * 40;
-      for (let i = 0; i < count; i++) {
-        const [nx, ny, nz] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
-        let edge = WHOLE;
-        for (const [cx, cz, at, scale] of cuts) {
-          edge = Math.min(edge, (at - (nx * cx + nz * cz) * b.radius) * scale);
-        }
-        // Drained thin at the top, with slow swirls
-        const swirl =
-          Math.sin(3 * nx + turn + 0.35 * time) * Math.cos(2.6 * nz - turn) + 0.5 * Math.sin(5 * (nx - nz) + 2 * turn);
-        const thickness = 0.24 + 0.16 * b.seed + 0.3 * (1 - ny) + 0.06 * swirl;
-        data.set(
-          [b.x + nx * b.radius, ny * b.radius, b.z + nz * b.radius, nx, ny, nz, thickness, edge, 1],
-          (index * count + i) * stride,
-        );
-      }
+      indices[RANGES + 2 * index + 1] = cuts;
     });
-    const walls = (wall - wallStart) / ((WALL_STEPS + 2) * stride);
-    return bubbles.length * (dome.triangles.length / 3) + walls * WALL_STEPS;
+    indices[3] = walls;
+    this.inputLength = CUTS + 4 * cuts;
+    return bubbles.length * this.domeTriangles + walls * WALL_STEPS;
   }
 }

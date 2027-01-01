@@ -21,7 +21,7 @@ try {
   assert.equal(await page.evaluate(() => app.world.time), 0);
 
   // Isolate two small domes, then bring them together to add one shared wall.
-  const counts = await page.evaluate(() => {
+  const counts = await page.evaluate(async () => {
     const { foam } = app.world;
     const original = foam.bubbles;
     const read = () => {
@@ -32,14 +32,31 @@ try {
     const apart = read();
     foam.bubbles[1].x = 0.3;
     const touching = read();
+    const vertices = async () => new Float32Array(await readBuffer(app.picture.foam.vertices));
+    const mesh = await vertices();
+    // The two domes come first, then a semicircular wall halfway between their centres.
+    const active = [];
+    for (let i = 0; i < mesh.length; i += 9) {
+      if (mesh[i + 8] === 1) {
+        active.push(i);
+      }
+    }
+    const wall = active.slice(-14).every((i) => Math.abs(mesh[i] - 0.15) < 1e-6 && mesh[i + 3] === 1);
+    foam.bubbles = [];
+    read();
+    const cleared = (await vertices()).every((value) => value === 0);
     foam.bubbles = original;
     const restored = read();
-    return { apart, touching, restored };
+    return { apart, touching, restored, vertices: active.length, wall, cleared };
   });
   const large = lite ? 19 ** 2 + 15 ** 2 : 25 ** 2 + 20 ** 2;
   assert.equal(counts.apart, 6 * (large + 2 * (lite ? 6 : 8) ** 2));
   assert.equal(counts.touching, counts.apart + 12);
   assert.ok(counts.restored > counts.touching);
+  const rings = lite ? 6 : 8;
+  assert.equal(counts.vertices, 2 * (1 + 3 * rings * (rings + 1)) + 14);
+  assert.ok(counts.wall, 'the shared wall bisects the two domes');
+  assert.ok(counts.cleared, 'removed bubbles and walls leave no stale vertices');
 
   assert.deepEqual(
     await page.evaluate(() => app.world.films.map((film) => film.count)),

@@ -156,6 +156,7 @@ function shaderParts(gpu: Gpu, format: GPUTextureFormat) {
 
   const first = () =>
     allOf({
+      mesh: gpu.compute(['bubblemesh']),
       bounce: gpu.compute([...basin, 'bounce']),
       photons: gpu.compute([...room, 'landing', 'bubblephotons']),
       look: gpu.render([...scene, 'bubbleview'], [{ format: HDR }, { format: 'r32float' }]),
@@ -288,11 +289,15 @@ export class BubblePicture {
     this.eyes = [gpu.uniform('scene', SCENE_FLOATS * 4), gpu.uniform('mirroredScene', SCENE_FLOATS * 4)];
 
     this.films = new FilmStore(device);
-    this.foamMesh = new FoamMesh(STRIDE, foamRings);
+    this.foamMesh = new FoamMesh(foamRings);
     const { VERTEX, INDEX } = GPUBufferUsage;
-    const { data, triangles, edges } = this.foamMesh;
+    const { input, normals, vertexCount, triangles, edges } = this.foamMesh;
+    this.resources.foamInput = gpu.buffer('foamInput', input.byteLength);
+    this.resources.domeNormals = upload(device, normals, GPUBufferUsage.STORAGE);
+    const vertices = gpu.buffer('foamVertices', vertexCount * STRIDE * 4, VERTEX);
+    this.resources.foamVertices = vertices;
     this.foam = {
-      vertices: upload(device, data, VERTEX),
+      vertices,
       triangles: upload(device, triangles, INDEX),
       edges: upload(device, edges, INDEX),
       triangleCount: triangles.length,
@@ -441,7 +446,7 @@ export class BubblePicture {
     this.uploadWater(water);
     this.films.keep([...films, ...bursts.map((burst) => burst.film)]);
     this.triangleCount = this.foamMesh.update(foam.bubbles, time);
-    queue.writeBuffer(this.foam.vertices, 0, this.foamMesh.data);
+    queue.writeBuffer(this.resources.foamInput as GPUBuffer, 0, this.foamMesh.input, 0, this.foamMesh.inputLength);
     queue.writeBuffer(this.drops, 0, spray.drops, 0, spray.count * 4);
     if (spray.impactCount) {
       queue.writeBuffer(this.impacts, 0, spray.impacts, 0, spray.impactCount * 4);
@@ -620,6 +625,9 @@ export class BubblePicture {
     }
     const encoder = gpu.device.createCommandEncoder();
     const output = this.context.getCurrentTexture().createView();
+    const mesh = encoder.beginComputePass();
+    gpu.run(mesh, this.draws.mesh, this.resources, [this.foamMesh.vertexCount]);
+    mesh.end();
     this.paintBeauty(encoder, large, output);
     if (this.mode > 0 && this.split < 1 && this.late.views) {
       this.paintPlain(encoder, this.late.views, large, output);
