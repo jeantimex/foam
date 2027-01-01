@@ -118,7 +118,7 @@ type Ready<Part extends keyof Shaders> = Awaited<ReturnType<Shaders[Part]>>;
  * All shaders, in parts. Without `first` there is no picture. A slow driver needs seconds for each shader, so the other
  * parts wait until the bubbles are on the screen.
  */
-function shaderParts(gpu: Gpu, format: GPUTextureFormat) {
+function shaderParts(gpu: Gpu, format: GPUTextureFormat, lite: boolean) {
   const blend = (srcFactor: GPUBlendFactor, dstFactor: GPUBlendFactor): GPUBlendState => ({
     color: { srcFactor, dstFactor },
     alpha: { srcFactor, dstFactor },
@@ -159,7 +159,9 @@ function shaderParts(gpu: Gpu, format: GPUTextureFormat) {
       mesh: gpu.compute(['bubblemesh']),
       bounce: gpu.compute([...basin, 'bounce']),
       photons: gpu.compute([...room, 'landing', 'bubblephotons']),
-      look: gpu.render([...scene, 'bubbleview'], [{ format: HDR }, { format: 'r32float' }]),
+      look: gpu.render([...scene, 'bubbleview'], [{ format: HDR }, { format: 'r32float' }], {
+        constants: lite ? { reflectionLimit: 8 } : undefined,
+      }),
       film: gpu.render(films, over, { vs: 'filmVertex', fs: 'filmView', ...film }),
       shade: gpu.render([...basin, 'refraction', 'bubbleplace', 'bubbleshade'], shade, {
         vs: 'sunVertex',
@@ -316,7 +318,7 @@ export class BubblePicture {
     const context = canvas.getContext('webgpu')!;
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device: gpu.device, format });
-    const parts = shaderParts(gpu, format);
+    const parts = shaderParts(gpu, format, world.detail === 'lite');
     const [environment, wood, draws] = await Promise.all([
       loadEnvironment(gpu, hideLamps),
       loadWood(gpu),

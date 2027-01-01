@@ -13,6 +13,15 @@ html {
   column-gap: clamp(12px, 4vw, 28px);
 }
 
+#playback-stats {
+  grid-column: 1 / -1;
+  width: 0;
+  min-width: 100%;
+  padding-top: 5px;
+  font-size: 12px;
+  text-wrap: balance;
+}
+
 @media (max-width: 380px) {
   #total,
   #triangles {

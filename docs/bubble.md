@@ -145,6 +145,10 @@ Steel, wood, room and the light that bounces between the walls come from Basin (
 
 **Detail** sets the number of triangles in each bubble and the sharpness of the rings from falling drops. Phones start at Lite and computers at Medium. Ultra uses the original full mesh. Changing detail reloads the scene.
 
+Lite also samples eight reflection directions per pixel on the basin and floor. The other levels sample 16 on steel and 24 on wood. The triangle counter counts the bubble meshes once, regardless of the work spent on lighting, shadows and reflections.
+
+To check playback on a phone, open `bubble.html?stats=1` and press Play. The numbers update once a second and stay visible when paused. **fps** counts frames submitted for rendering. **Speed** compares simulated time with elapsed time. **Physics** measures CPU time spent on simulation per submitted frame. **Queue skips** shows the percentage of animation callbacks skipped while two frames were still pending. It can indicate rendering delays, but does not measure GPU execution time directly.
+
 Some things to try:
 
 - Set **Surface tension** to 1 and poke a bubble, then do the same at 14.

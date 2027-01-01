@@ -5,6 +5,9 @@
 /// The bubbles as the water mirrors them: light, and the share that they hide.
 @group(2) @binding(6) var mirrorTexture: texture_2d<f32>;
 
+// Cap the glossy reflection loop on Lite. Other levels keep the steel and wood sample counts.
+override reflectionLimit: u32 = 24u;
+
 struct Look {
   color: vec3f,
   /// To the steel or the tap in metres.
@@ -57,6 +60,7 @@ fn look(eye: vec3f, view: vec3f, uv: vec2f, turn: f32, jitter: f32) -> Look {
   } else {
     surface = ground_surface(p, direction, jitter);
   }
+  surface.count = min(surface.count, reflectionLimit);
   return Look(above + share * surface_light(surface), nearest);
 }
 

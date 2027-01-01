@@ -27,6 +27,43 @@ const query = new URLSearchParams(location.search);
 /** Size of the picture relative to the screen, in percent. Only the visitor changes it, never the load of the GPU. */
 const resolutions = [50, 75, 100];
 
+/** Optional phone diagnostics. Count callbacks skipped by the two-frame queue limit separately from slow physics. */
+function playbackStats() {
+  const line = document.createElement('p');
+  line.id = 'playback-stats';
+  element('census').append(line);
+  let windowStart = 0;
+  let simulated = 0;
+  let frames = 0;
+  let skipped = 0;
+  let cpu = 0;
+  return {
+    reset() {
+      windowStart = frames = skipped = cpu = 0;
+      line.textContent = '';
+    },
+    skip() {
+      skipped++;
+    },
+    frame(now: number, time: number, physicsMs: number) {
+      if (windowStart) {
+        frames++;
+        cpu += physicsMs;
+        const elapsed = (now - windowStart) / 1000;
+        if (elapsed < 1) {
+          return;
+        }
+        const speed = Math.round((100 * (time - simulated)) / elapsed);
+        const blocked = Math.round((100 * skipped) / (frames + skipped));
+        line.textContent = `${Math.round(frames / elapsed)} fps · ${speed}% speed · ${(cpu / frames).toFixed(1)} ms physics · ${blocked}% queue skips`;
+      }
+      windowStart = now;
+      simulated = time;
+      frames = skipped = cpu = 0;
+    },
+  };
+}
+
 class App {
   ready = false;
   readonly camera = new Camera(
@@ -40,6 +77,7 @@ class App {
   private inFlight = 0;
   private lastBubbles = -1;
   private lastTriangles = -1;
+  private readonly stats = query.get('stats') === '1' ? playbackStats() : undefined;
 
   constructor(
     readonly gpu: Gpu,
@@ -48,6 +86,9 @@ class App {
   ) {}
 
   setPaused(paused: boolean): void {
+    if (!paused && this.paused) {
+      this.stats?.reset();
+    }
     this.paused = paused;
     const action = paused ? 'Play' : 'Pause';
     play.classList.toggle('paused', paused);
@@ -124,12 +165,15 @@ class App {
     requestAnimationFrame(this.frame);
     // Two pictures on their way are enough. More would only make the mouse lag.
     if (this.inFlight >= 2) {
+      this.stats?.skip();
       return;
     }
     const seconds = Math.min(Math.max(now - this.lastTime, 0), 100) / 1000;
     this.lastTime = now;
     if (!this.paused) {
+      const physicsStart = this.stats ? performance.now() : 0;
       this.world.advance(seconds, BUDGET);
+      this.stats?.frame(now, this.world.time, performance.now() - physicsStart);
     }
     const cameraMoved = this.camera.update(seconds);
     if (this.paused && !cameraMoved && !this.redraw) {
