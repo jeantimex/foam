@@ -9,6 +9,10 @@ fn look(eye: vec3f, direction: vec3f, uv: vec2f, turn: f32, jitter: f32) -> vec3
   let hit = hit_steel(eye, direction, FAR);
   let floorDistance = hit_ground(eye, direction);
   let water = hit_water(eye, direction);
+  let mixer = fixture_distance(eye, direction, min(water, min(hit.distance, floorDistance)));
+  if (mixer < FAR) {
+    return reflected_fixture(eye, direction, mixer);
+  }
   if (water < hit.distance) {
     let p = eye + direction * water;
     let n = water_normal(p);
@@ -40,7 +44,7 @@ fn look(eye: vec3f, direction: vec3f, uv: vec2f, turn: f32, jitter: f32) -> vec3
 
 struct Seen {
   @location(0) color: vec4f,
-  /// To the steel in metres, which hides bubbles behind it.
+  /// To the steel or the tap in metres, which hides bubbles behind it.
   @location(1) distance: f32,
 }
 
@@ -57,6 +61,7 @@ fn main(@builtin(position) pixel: vec4f) -> Seen {
       normalize(shot.forward + shot.tanHalfHeight * (place.x * shot.aspect * shot.right + place.y * shot.up));
     if (i == 0u) {
       nearest = hit_steel(shot.eye, direction, FAR).distance;
+      nearest = min(nearest, fixture_distance(shot.eye, direction, nearest));
     }
     // A single glint must not outshine all other samples of its pixel.
     sum += min(look(shot.eye, direction, uv, 0.31 * f32(i), fract(0.15 * random + f32(i) * 0.38)), vec3f(12));

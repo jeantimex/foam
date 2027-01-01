@@ -148,7 +148,17 @@ try {
   assert.equal(await page.$eval('#play', (button) => button.ariaLabel), 'Play', 'looking around does not start it');
   await page.evaluate(() => app.camera.home());
   await page.waitForFunction(() => !app.camera.update(0));
-  await page.mouse.click(228, 160, { count: 2 });
+  const [x, y] = await page.evaluate(() => {
+    // Where the middle of a bubble's near side is on the screen
+    const [cx, cz] = app.world.films[0].center();
+    const { eye, forward, right, up } = app.camera;
+    const scale = 0.5307 / 4;
+    const place = [cx * scale - 0.0237, -cz * scale, 0.1];
+    const along = (axis) => place.reduce((sum, value, i) => sum + (value - eye[i]) * axis[i], 0);
+    const size = innerHeight / 2 / Math.tan((16 * Math.PI) / 180) / along(forward);
+    return [innerWidth / 2 + along(right) * size, innerHeight / 2 - along(up) * size];
+  });
+  await page.mouse.click(x, y, { count: 2 });
   await page.waitForFunction(() => app.world.films.length === 1);
   assert.equal(await page.$eval('#play', (button) => button.ariaLabel), 'Pause');
 

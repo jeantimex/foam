@@ -113,7 +113,7 @@ The bubbles do not use the water solver of the other scenes. They run on the CPU
 - [flow.ts](src/bubble/sim/flow.ts) lets the liquid in a film swirl and drain. Its thickness gives the colours: [interference.ts](src/bubble/interference.ts) works them out from the wavelengths of light. The **Thickness** view shows it directly.
 - [burst.ts](src/bubble/sim/burst.ts) opens a hole that eats the film and throws off drops, and [water.ts](src/bubble/sim/water.ts) carries the waves.
 
-The steel, the wood, the room and the way light bounces between the walls are the same as in Basin ([steel.wgsl](src/shaders/basin/steel.wgsl), [bounce.wgsl](src/shaders/basin/bounce.wgsl)).
+The tap behind the basin is the one of Water Tap ([faucet.wgsl](src/shaders/basin/faucet.wgsl)). Here it is only for show and no water runs. The steel, the wood, the room and the way light bounces between the walls are the same as in Basin ([steel.wgsl](src/shaders/basin/steel.wgsl), [bounce.wgsl](src/shaders/basin/bounce.wgsl)).
 
 ## Compare Basin and Glass
 

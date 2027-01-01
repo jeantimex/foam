@@ -10,7 +10,7 @@ import { Camera } from '../render/camera';
 import { connectSplit } from '../ui/split';
 import { bubblePanel } from './panel';
 import { BubblePicture, VIEWS } from './picture';
-import { SCALE, toScene } from './place';
+import { SCALE } from './place';
 import { connectPointer } from './pointer';
 import { World } from './sim/world';
 import pictures from './views.webp';
@@ -29,7 +29,7 @@ const resolutions = [50, 75, 100];
 class App {
   ready = false;
   readonly camera = new Camera(
-    { yaw: 0.25, pitch: 0.335, distance: 8.76 * SCALE, target: toScene([0.1, 0.1, 0]) },
+    { yaw: 0.4, pitch: 0.31, distance: 1.45, target: [0.02, 0, 0.18] },
     { yaw: [-Infinity, Infinity], pitch: [0.3, 1.5], distance: [3 * SCALE, 20 * SCALE] },
   );
   resolution = resolutions.find((n) => String(n) === query.get('resolution')) ?? (isPhone ? 50 : 100);

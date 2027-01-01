@@ -4,7 +4,7 @@
  */
 
 import { loadEnvironment, loadWood } from '../basin/environment';
-import { BASIN_FACE_COUNT, FACE_COUNT, faceData } from '../basin/sink';
+import { BASIN_FACE_COUNT, FACE_COUNT, faceData, MIDDLE } from '../basin/sink';
 import { linear, type Draw, type Gpu, type Kernel, type Resources } from '../core/gpu';
 import type { Camera } from '../render/camera';
 import { splitSlope } from '../ui/split';
@@ -21,6 +21,11 @@ import { eyeOf, tanHalfHeight, viewProjection } from './view';
 const BOUNCE_TILE = 48;
 const PHOTON_TILE = 256;
 const SHOT_BYTES = 112;
+/**
+ * Outlet of the tap in the scene, in the middle of the basin's width. Its pipe stands on the floor behind the basin
+ * (faucet.wgsl). No water runs.
+ */
+const OUTLET = [MIDDLE, 0.25, 0.42];
 /** Size of `Params` in common.wgsl, and the place of `outlet` in it. */
 const PARAMS_BYTES = 784;
 const PARAM_OUTLET = 180;
@@ -113,7 +118,7 @@ async function compile(gpu: Gpu, format: GPUTextureFormat) {
     alpha: { srcFactor, dstFactor },
   });
   const over = [{ format: HDR, blend: blend('one', 'one-minus-src-alpha') }];
-  const basin = ['common', 'records', 'grid', 'sink', 'faces', 'surroundings', 'boards', 'noFixture', 'daylight'];
+  const basin = ['common', 'records', 'grid', 'sink', 'faces', 'surroundings', 'boards', 'faucet', 'daylight'];
   const room = [...basin, 'refraction', 'bubbleplace', 'bubblewater'];
   const scene = [...room, 'steel', 'bubblelight'];
   const films = [...scene, 'bubblecamera', 'bubbleshapes', 'bubblefilm'];
@@ -255,9 +260,9 @@ export class BubblePicture {
       sunMask: texture('sunMask', 'r8unorm', SUN_MASK_SIZE, RENDER_ATTACHMENT).createView(),
     };
     device.queue.writeBuffer(this.resources.faces as GPUBuffer, 0, faces);
-    // An outlet of its own takes away the chute, as in the scene of the tap. Far away, its faucet throws no shadow.
+    // A tap takes the place of the chute. The last number only has to be more than 0.
     const params = new Float32Array(PARAMS_BYTES / 4);
-    params.set([1e4, 1e4, 0, 1], PARAM_OUTLET);
+    params.set([...OUTLET, 1], PARAM_OUTLET);
     device.queue.writeBuffer(this.resources.params as GPUBuffer, 0, params);
     this.eyes = [gpu.uniform('scene', SCENE_FLOATS * 4), gpu.uniform('mirroredScene', SCENE_FLOATS * 4)];
 

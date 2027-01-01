@@ -42,6 +42,10 @@ fn steel_below(p: vec3f, direction: vec3f) -> Below {
 fn simple_scene(origin: vec3f, direction: vec3f, blur: f32) -> vec3f {
   let hit = hit_steel(origin, direction, FAR);
   let floorDistance = hit_ground(origin, direction);
+  let mixer = fixture_distance(origin, direction, min(hit.distance, floorDistance));
+  if (mixer < FAR) {
+    return reflected_fixture(origin, direction, mixer);
+  }
   if (hit.distance < floorDistance) {
     return matt_steel(hit, origin + direction * hit.distance, steel_normal(hit.face, direction), false, true);
   }

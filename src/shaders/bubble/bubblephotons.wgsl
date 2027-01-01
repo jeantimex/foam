@@ -15,6 +15,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let p = start - SUN * water;
+  if (fixture_distance(p, SUN, FAR) < FAR) {
+    return;
+  }
   let bent = bend(-SUN, water_normal(p), false);
   let energy = textureSampleLevel(sunMask, linearSampler, uv, 0.0).r;
   send(p, bent.direction, energy * (1.0 - bent.mirrored));
