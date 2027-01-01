@@ -16,7 +16,8 @@ Two soap bubbles drift together on the water, share a wall and become one. Pull 
 | Click a bubble | Poke it. Small ones get a nudge. |
 | Double-click a bubble, or press **P** | Pop it. **P** takes the smallest of the large ones. |
 | Click the water | Make a ripple |
-| Drag beside the basin, scroll | Look around, zoom |
+| Drag the background | Look around. Release while moving to glide, or hold still before lifting to stop. |
+| Scroll or pinch | Zoom |
 | **Space**, **R** | Pause, start again |
 | **1** to **4** | Beauty, Clay, Mesh and Thickness. Drag the divider to compare a view with Beauty. |
 

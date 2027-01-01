@@ -231,8 +231,26 @@ try {
   await page.mouse.move(150, 320);
   await page.mouse.down();
   await page.mouse.move(220, 320, { steps: 5 });
+  const yaw = () => page.evaluate(() => Math.atan2(app.camera.right[1], app.camera.right[0]));
+  const held = await yaw();
+  assert.ok(Math.abs(held - (0.4 - 70 * 0.004)) < 1e-6, 'the entire drag is applied before release');
+  await new Promise((resolve) => setTimeout(resolve, 140));
   await page.mouse.up();
+  assert.ok(
+    Math.abs((await page.evaluate(() => app.camera.goal.yaw)) - held) < 1e-6,
+    'lifting after a hold leaves no glide',
+  );
   await moved(opening, true);
+  await page.mouse.down();
+  await page.mouse.move(250, 320);
+  await page.mouse.up();
+  await page.waitForFunction(() => app.camera.right[1] < -0.001, { timeout: 2000 });
+  await page.mouse.down();
+  const caught = await yaw();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(await yaw(), caught, 'a new touch stops the release glide');
+  await page.mouse.move(260, 320);
+  await page.mouse.up();
   assert.equal(await page.$eval('#play', (button) => button.ariaLabel), 'Play', 'looking around does not start it');
   await page.evaluate(() => app.camera.home());
   await page.waitForFunction(() => !app.camera.update(0));

@@ -62,7 +62,7 @@ export function connectPointer(canvas: HTMLCanvasElement, app: Scene): void {
   let lastTime = 0;
   let filteredVelocity: Vec3 = [0, 0, 0];
   canvas.addEventListener('pointerdown', (event) => {
-    app.takeCamera();
+    app.takeCamera().beginDrag();
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, point(event));
     lastTime = event.timeStamp;
@@ -90,15 +90,27 @@ export function connectPointer(canvas: HTMLCanvasElement, app: Scene): void {
       stir(camera, last, here, height, dt);
     } else if (!event.shiftKey || event.buttons & 4) {
       await (gesture ??= pick(last, camera));
-      move(camera, last, here, 1);
+      const { clientWidth: w, clientHeight: h } = canvas;
+      const scale = (2 * Picture.tanHalfHeight(w / h) * camera.goal.distance) / h;
+      camera.drag(here.x - last.x, here.y - last.y, event.timeStamp, scale);
     } else {
-      camera.orbit(here.x - last.x, here.y - last.y);
+      camera.drag(here.x - last.x, here.y - last.y, event.timeStamp);
     }
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-    canvas.addEventListener(type, (event) => {
-      pointers.delete(event.pointerId);
+    canvas.addEventListener(type, async (event) => {
+      if (!pointers.delete(event.pointerId)) {
+        return;
+      }
+      const pending = gesture;
       gesture = undefined;
+      if (pointers.size === 0 && type === 'pointerup') {
+        // A short flick can end before the first depth read completes.
+        await pending;
+        if (!pointers.size) {
+          app.camera?.releaseDrag(event.timeStamp);
+        }
+      }
     });
   }
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());

@@ -166,6 +166,7 @@ export function connectPointer(canvas: HTMLCanvasElement, app: App): void {
   }
 
   canvas.addEventListener('pointerdown', (e) => {
+    camera.beginDrag();
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size > 1) {
@@ -200,7 +201,7 @@ export function connectPointer(canvas: HTMLCanvasElement, app: App): void {
     const [dx, dy] = [e.clientX - last.x, e.clientY - last.y];
     active.travel += Math.hypot(dx, dy);
     if (!active.hit) {
-      camera.orbit(dx, dy);
+      camera.drag(dx, dy, e.timeStamp);
     } else if (active.travel >= CLICK_PIXELS) {
       drag(e, active.hit);
     }
@@ -215,11 +216,14 @@ export function connectPointer(canvas: HTMLCanvasElement, app: App): void {
     tapped = e.type === 'pointerup' && !active.grabbing && active.travel < CLICK_PIXELS;
     if (tapped) {
       click(e);
+    } else if (!active.hit && e.type === 'pointerup') {
+      camera.releaseDrag(e.timeStamp);
     }
     active = null;
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('lostpointercapture', release);
 
   // A double tap pops a bubble and must not zoom the page. Safari does not always respect `touch-action: none`.
   // Pointer events come all the same.

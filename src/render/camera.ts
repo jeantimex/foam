@@ -1,7 +1,7 @@
 /*
  * The camera: it circles around a point in the inlet and eases towards where the user wants it.
  *
- * Mouse and touch change the goal, and `update` moves the camera a part of the way there in every frame. The renderer
+ * Dragging moves the camera immediately. Otherwise `update` eases toward the goal each frame. The renderer
  * reads the position and the three axes. World space has x to the right, y into the inlet and z up, in metres.
  */
 
@@ -21,6 +21,9 @@ export const cross = (a: Vec3, b: Vec3): Vec3 => [
 const ORBIT_SPEED = 0.004;
 /** How quickly the camera follows, per second. At 12 it covers 63 % of the way in 1/12 s. */
 const FOLLOW_RATE = 12;
+/** Recent drag motion contributes to the release glide, decaying over this many milliseconds. */
+const GLIDE_MS = 50;
+const MAX_GLIDE_PIXELS = 72;
 
 /** How far the camera may go: smallest and largest value. */
 export interface Limits {
@@ -45,6 +48,11 @@ export class Camera {
   goal: Framing;
   /** Where it is now. */
   private current: Framing;
+  private dragged = false;
+  private glideX = 0;
+  private glideY = 0;
+  private lastMove = 0;
+  private panScale = 0;
 
   /** Vertical field of view. */
   fov = 25 * DEGREE;
@@ -69,10 +77,48 @@ export class Camera {
     this.goal = structuredClone(this.framing);
   }
 
-  /** Turn by a drag of so many pixels. */
-  orbit(dx: number, dy: number): void {
-    this.goal.yaw = clamp(this.goal.yaw - dx * ORBIT_SPEED, ...this.limits.yaw);
-    this.goal.pitch = clamp(this.goal.pitch + dy * ORBIT_SPEED, ...this.limits.pitch);
+  /** A new touch catches a gliding camera at its displayed position. */
+  beginDrag(): void {
+    this.goal.yaw = this.current.yaw;
+    this.goal.pitch = this.current.pitch;
+    this.goal.target = [...this.current.target];
+    this.glideX = this.glideY = 0;
+  }
+
+  /** Rotate by default, or pan if the scene supplies metres per pixel at the picked depth. */
+  drag(dx: number, dy: number, time: number, panScale = 0): void {
+    // Filter only the release motion. The drag itself uses the full pointer delta.
+    const keep = this.panScale === panScale ? Math.exp((this.lastMove - time) / GLIDE_MS) : 0;
+    this.glideX = this.glideX * keep + dx;
+    this.glideY = this.glideY * keep + dy;
+    this.lastMove = time;
+    this.panScale = panScale;
+    this.moveGoal(dx, dy);
+    this.current.yaw = this.goal.yaw;
+    this.current.pitch = this.goal.pitch;
+    this.current.target = [...this.goal.target];
+    this.updateAxes();
+    this.dragged = true;
+  }
+
+  /** Only a moving release leaves a short distance for update() to ease through. */
+  releaseDrag(time: number): void {
+    const age = time - this.lastMove;
+    const length = Math.hypot(this.glideX, this.glideY);
+    if (age < 2 * GLIDE_MS && length > 1) {
+      const scale = Math.min(1, MAX_GLIDE_PIXELS / length) * Math.exp(-age / GLIDE_MS);
+      this.moveGoal(this.glideX * scale, this.glideY * scale);
+    }
+    this.glideX = this.glideY = 0;
+  }
+
+  private moveGoal(dx: number, dy: number): void {
+    if (this.panScale) {
+      this.pan(-dx * this.panScale, dy * this.panScale);
+    } else {
+      this.goal.yaw = clamp(this.goal.yaw - dx * ORBIT_SPEED, ...this.limits.yaw);
+      this.goal.pitch = clamp(this.goal.pitch + dy * ORBIT_SPEED, ...this.limits.pitch);
+    }
   }
 
   /** Multiply the distance; below 1 moves closer. */
@@ -98,6 +144,9 @@ export class Camera {
   /** Ease toward the goal. Returns true while still moving, because the renderer can keep the rock picture otherwise. */
   update(dt: number): boolean {
     const { goal, current } = this;
+    // Direct moves still need one frame when the simulation is paused.
+    const dragged = this.dragged;
+    this.dragged = false;
     const remaining =
       Math.abs(goal.yaw - current.yaw) +
       Math.abs(goal.pitch - current.pitch) +
@@ -106,7 +155,7 @@ export class Camera {
       Math.abs(goal.target[1] - current.target[1]) +
       Math.abs(goal.target[2] - current.target[2]);
     if (remaining === 0) {
-      return false;
+      return dragged;
     }
 
     // An exponential approach looks the same at any frame rate, but never quite arrives. Jump over the last bit.

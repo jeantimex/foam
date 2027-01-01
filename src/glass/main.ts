@@ -157,6 +157,7 @@ function connectPointer(app: App): void {
   };
   let lastTime = 0;
   canvas.addEventListener('pointerdown', (event) => {
+    app.camera.beginDrag();
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     lastTime = event.timeStamp;
@@ -175,12 +176,16 @@ function connectPointer(app: App): void {
       const dt = Math.max((event.timeStamp - lastTime) / 1000, 1 / 240);
       stir(last, here, dt);
     } else {
-      app.camera.orbit(here.x - last.x, here.y - last.y);
+      app.camera.drag(here.x - last.x, here.y - last.y, event.timeStamp);
     }
     lastTime = event.timeStamp;
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-    canvas.addEventListener(type, (event) => pointers.delete(event.pointerId));
+    canvas.addEventListener(type, (event) => {
+      if (pointers.delete(event.pointerId) && pointers.size === 0 && type === 'pointerup') {
+        app.camera.releaseDrag(event.timeStamp);
+      }
+    });
   }
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   canvas.addEventListener(
