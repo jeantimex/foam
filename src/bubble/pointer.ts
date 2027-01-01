@@ -91,6 +91,8 @@ export function connectPointer(canvas: HTMLCanvasElement, app: App): void {
   const pointers = new Map<number, { x: number; y: number }>();
   /** What the first of them does. */
   let active: { id: number; hit: Hit | null; grabbing: boolean; travel: number } | null = null;
+  /** Whether the last finger that was lifted made a click. */
+  let tapped = false;
   let lastClick = { time: -Infinity, x: 0, y: 0 };
 
   const gap = () => {
@@ -210,13 +212,27 @@ export function connectPointer(canvas: HTMLCanvasElement, app: App): void {
       return;
     }
     letGo();
-    if (e.type === 'pointerup' && !active.grabbing && active.travel < CLICK_PIXELS) {
+    tapped = e.type === 'pointerup' && !active.grabbing && active.travel < CLICK_PIXELS;
+    if (tapped) {
       click(e);
     }
     active = null;
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
+
+  // A double tap pops a bubble and must not zoom the page. Safari does not always respect `touch-action: none`.
+  // Pointer events come all the same.
+  canvas.addEventListener(
+    'touchend',
+    (e) => {
+      if (tapped && e.cancelable) {
+        e.preventDefault();
+      }
+      tapped = false;
+    },
+    { passive: false },
+  );
 
   canvas.addEventListener(
     'wheel',

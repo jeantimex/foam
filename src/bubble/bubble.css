@@ -2,6 +2,11 @@
  * What the page of the bubbles has besides basin.css: the key to the colours of the Thickness view.
  */
 
+/* A double tap pops bubbles. Where it lands beside the picture, on a label for instance, it must not zoom either. */
+html {
+  touch-action: manipulation;
+}
+
 #legend {
   position: fixed;
   right: max(26px, env(safe-area-inset-right));
