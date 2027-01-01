@@ -187,7 +187,6 @@ function connectPointer(app: App): void {
       }
     });
   }
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   canvas.addEventListener(
     'wheel',
     (event) => {

@@ -113,7 +113,6 @@ export function connectPointer(canvas: HTMLCanvasElement, app: Scene): void {
       }
     });
   }
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   canvas.addEventListener(
     'wheel',
     async (event) => {
